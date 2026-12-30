@@ -1,0 +1,6 @@
+Package {
+    name: "vis"
+    version: "0.1.0"
+    entry: "vis.seed"
+    ffi: Ffi { symbols: ["vis_*"] }
+}

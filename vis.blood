@@ -1,0 +1,74 @@
+namespace vis
+
+/// Floats per particle: x, y, vx, vy.
+pub const STRIDE: u64 = 4
+
+/// Spreads the particles evenly over a `w` by `h` screen, at rest.
+@export("vis_seed")
+pub fn seed(mut ps: [f32], w: f32, h: f32) {
+    let n: u64 = ps.len() / STRIDE
+    for i in 0..n {
+        let at: u64 = i * STRIDE
+        // Irrational steps fill the plane without clumps, so no random source is needed.
+        ps[at] = std.f32.fract(i.to_f32() * 0.618034f32) * w
+        ps[at + 1] = std.f32.fract(i.to_f32() * 0.754878f32) * h
+        ps[at + 2] = 0.0f32
+        ps[at + 3] = 0.0f32
+    }
+}
+
+/// Moves every particle one frame: a pull towards (`tx`, `ty`) plus a sideways push that makes it orbit.
+@export("vis_step")
+pub fn step(mut ps: [f32], tx: f32, ty: f32) {
+    let n: u64 = ps.len() / STRIDE
+    for i in 0..n {
+        let at: u64 = i * STRIDE
+        let dx: f32 = tx - ps[at]
+        let dy: f32 = ty - ps[at + 1]
+        // The added constant keeps the division finite when a particle sits on the target.
+        let inv: f32 = 1.0f32 / std.f32.sqrt(dx * dx + dy * dy + 25.0f32)
+        // Each particle gets its own strength, so they spread into a disc instead of one ring.
+        let k: f32 = 0.2f32 + 1.8f32 * i.to_f32() / n.to_f32()
+        let vx: f32 = (ps[at + 2] + (dx * 0.3f32 - dy * 0.06f32) * inv * k) * 0.99f32
+        let vy: f32 = (ps[at + 3] + (dy * 0.3f32 + dx * 0.06f32) * inv * k) * 0.99f32
+        ps[at] = ps[at] + vx
+        ps[at + 1] = ps[at + 1] + vy
+        ps[at + 2] = vx
+        ps[at + 3] = vy
+    }
+}
+
+/// Fades the last frame, then adds every on-screen particle. `px` is RGBA, `w * h * 4` bytes.
+@export("vis_draw")
+pub fn draw(ps: [f32], mut px: [u8], w: u32, h: u32) {
+    let pixels: u64 = px.len() / 4
+    for i in 0..pixels {
+        let at: u64 = i * 4
+        px[at] = fade(px[at])
+        px[at + 1] = fade(px[at + 1])
+        px[at + 2] = fade(px[at + 2])
+        px[at + 3] = 255u8
+    }
+    let n: u64 = ps.len() / STRIDE
+    for i in 0..n {
+        let p: u64 = i * STRIDE
+        let x: f32 = ps[p]
+        let y: f32 = ps[p + 1]
+        if x >= 0.0f32 && y >= 0.0f32 && x < w.to_f32() && y < h.to_f32() {
+            let at: u64 = (y.to_u64() * w.to_u64() + x.to_u64()) * 4
+            // Fast particles shift from red to gold.
+            let heat: u32 = std.f32.min((std.f32.abs(ps[p + 2]) + std.f32.abs(ps[p + 3])) * 4.0f32, 60.0f32).to_u32()
+            px[at] = add(px[at], 70u32)
+            px[at + 1] = add(px[at + 1], 4u32 + heat)
+            px[at + 2] = add(px[at + 2], 14u32)
+        }
+    }
+}
+
+pub fn fade(c: u8) -> u8 { (c.to_u32() * 236u32 / 256u32).to_u8() }
+
+/// Adds light to one channel, stopping at 255.
+pub fn add(c: u8, v: u32) -> u8 {
+    let sum: u32 = c.to_u32() + v
+    if sum > 255u32 { 255u8 } else { sum.to_u8() }
+}

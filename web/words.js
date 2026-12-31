@@ -72,6 +72,16 @@ export function short(text) {
 /** Small kana that make one sound with the character before: しょ, ティ. Not っ, which is a beat of its own. */
 export const joins = c => /^[ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ]/.test(c ?? '');
 
+// Sounds that are sung rather than said. In turn: ああああ, アイアイ and ドキドキ, la la and haha, single ones in English, single ones in kana, ダリラ.
+const SOUNDS = /([ぁ-んァ-ン])\1{2,}|([ぁ-んァ-ン][ぁ-んァ-ンー]{1,2}?)\2+|\b([a-z]{1,5})(?:[\s-]*\3)+\b|\b(?:[ln]a|da|pa|ba|a+h+|o+h+|u+h+|e+h+|huh|hey+|yeah+|yay|yo|ay|wow+|whoa+|woah+|woo+|hoo+|ha|doo|dum|h?m{2,}|boom|bang)\b|(?<![ぁ-んァ-ンー])(?:[あアおオうウえエわワ][ーぁァ]+|ああ|アア|おお|オオ|[はハ][ぁァー]+|わお|ワオ|ヘイ|ホイ|イェ[イアー]+|イエー+|フー+|ウォー*|オーイェー)(?![ぁ-んァ-ンー])|[ダラリルレロ]{3,}/giu;
+/** The sounds in a phrase, as [[first character, how many]], one for each time around, and `all` if there is hardly anything else. shortcut: the single ones are a list, so add those that are missing. */
+export function sounds(text) {
+  const long = s => [...s].length, each = [...text.matchAll(SOUNDS)].flatMap(m => {
+    const one = m[1] ?? m[2] ?? m[3], from = long(text.slice(0, m.index));
+    return one ? [...m[0].matchAll(new RegExp(one, 'gi'))].map(k => [from + long(m[0].slice(0, k.index)), long(k[0])]) : [[from, long(m[0])]];
+  });
+  return { each, all: each.length > 0 && each.reduce((a, [, n]) => a + n, 0) >= long(text.replace(/[\s,.!?~、。！？～-]/g, '')) * 0.7 };
+}
 const hash = text => [...text].reduce((a, x) => a * 31 + x.codePointAt(0) >>> 0, 7);
 /** Where a phrase stands, and in what shape. The same words always get the same place, so a chorus looks like itself. The pieces of one line cross the page in reading order, so the eye knows where to go next. `pair`: 'down' or 'across' when lines come so fast that two are up at once, and `by` is the look of the one that is there already. The chorus is always big. */
 function place({ text, chorus, big, fold = 0, run = [text], nth = 0 }, aspect, power, pair, by, slot) {
@@ -83,25 +93,46 @@ function place({ text, chorus, big, fold = 0, run = [text], nth = 0 }, aspect, p
   // Too much English for one row: the second starts at the word nearest the middle.
   const starts = all > 10.5 ? c.map((x, i) => i).filter(i => i && c[i - 1] === ' ') : [];
   let turn = starts.length ? starts.reduce((a, i) => Math.abs(left(i) - all / 2) < Math.abs(left(a) - all / 2) ? i : a) : c.length, rows = [left(turn), all - left(turn)], n = Math.max(...rows), spots;
-  let tall, size, middle, row = 0;
+  let tall, size, middle, row = 0, loose = false;
   if (!pair) {
     // A whole line goes down or across, never both. Down reads from the right. Loud parts get the big shapes, quiet ones stand at the edges.
     const line = hash(run.join('')), m = c.length, big2 = chorus || power > 0.6;
-    tall = line % 10 < 3 && run.every(t => /^[^\p{Script=Latin}0-9]{2,7}$/u.test(t));
-    const shapes = tall ? [fold && m > 4 ? 'columns' : 'tall'] : turn < m ? ['rows'] : [...(big2 ? ['mid', 'mid'] : ['edge', 'edge', 'mid']), fold && m > 4 && 'rows', !narrow && m > 2 && m < 8 && 'steps', !narrow && m > 1 && m < 5 && 'spread'].filter(Boolean);
-    const shape = shapes[(Math.floor(rnd() * shapes.length) + nth) % shapes.length];
+    // Sounds: each one jumps somewhere else. If there is more to the phrase than that, they only hop in their row.
+    const { each, all: only } = sounds(text), round = i => Math.max(0, each.findLastIndex(([from]) => i >= from)), inside = i => each.some(([from, n]) => i >= from && i < from + n);
+    tall = !run.some(t => sounds(t).all) && each.length < 2 && line % 10 < 3 && run.every(t => /^[^\p{Script=Latin}0-9]{2,7}$/u.test(t));
+    const shapes = tall ? [fold && m > 4 ? 'columns' : 'tall'] : turn < m ? ['rows'] : [...(big2 ? ['mid', 'mid'] : ['edge', 'edge', 'mid']), fold && m > 4 && 'rows'].filter(Boolean);
+    const shape = only ? 'jump' : each.length > 1 ? 'hop' : shapes[(Math.floor(rnd() * shapes.length) + nth) % shapes.length];
     if (shape === 'rows' || shape === 'columns') { if (turn === m) turn = fold; rows = [left(turn), all - left(turn)]; }
-    const shift = span(0.2, 0.8), climb = span(0.3, 0.5) * (rnd() < 0.3 ? -1 : 1), gap = span(1.4, 2), high = [0, 1].map(r => Math.max(1, ...more.filter((_, i) => (i < turn ? 0 : 1) === r)));
+    const shift = span(0.2, 0.8), high = [0, 1].map(r => Math.max(1, ...more.filter((_, i) => (i < turn ? 0 : 1) === r)));
     // Every character's middle, in letters. Then the box around them says how big it can be, and how much room is left to move.
     spots = c.map((_, i) => {
       const second = i >= turn, along = left(i) + wide[i] / 2 - (second ? left(turn) : 0), aside = (second ? -1 : 1) * (high[0] + high[1]) * 0.265;
-      return shape === 'columns' ? [aside, -along - (second ? shift : 0)] : shape === 'tall' ? [0, -along] : shape === 'rows' ? [along + (second ? shift : 0), aside] : shape === 'steps' ? [along, -i * climb] : shape === 'spread' ? [along * gap, 0] : [along, 0];
+      return shape === 'columns' ? [aside, -along - (second ? shift : 0)] : shape === 'tall' ? [0, -along] : shape === 'rows' ? [along + (second ? shift : 0), aside] : shape === 'hop' ? [along, !inside(i) ? 0 : round(i) % 2 ? 0.3 : -0.3] : [along, 0];
     });
     const box = [0, 1].map(d => { const half = i => (d ? tall ? wide[i] : more[i] : tall ? more[i] : wide[i]) / 2, a = Math.min(...spots.map((s, i) => s[d] - half(i))), b = Math.max(...spots.map((s, i) => s[d] + half(i))); return { mid: (a + b) / 2, long: b - a }; });
     spots = spots.map(s => [s[0] - box[0].mid, s[1] - box[1].mid]);
-    size = Math.min({ mid: 0.62, edge: 0.3, tall: 0.42, columns: 0.3, rows: 0.36, steps: 0.4, spread: 0.42 }[shape] * cap * loud, 0.86 * aspect / box[0].long, 0.86 / box[1].long);
+    size = Math.min({ mid: 0.62, edge: 0.3, tall: 0.42, columns: 0.3, rows: 0.36, hop: 0.5, jump: 0.36 }[shape] * cap * loud, 0.86 * aspect / box[0].long, 0.86 / box[1].long);
     const way = (line >>> 4) % 3, far = run.length > 1 ? nth / (run.length - 1) * 2 - 1 : span(0.4, 1) * (rnd() < 0.5 ? -1 : 1), free = [0.9 * aspect - box[0].long * size, 0.9 - box[1].long * size].map(f => Math.max(0, f) / 2);
     middle = [free[0] * 0.85 * (tall ? -far : way === 2 && run.length > 1 ? nth % 2 * 2 - 1 : far), free[1] * (shape === 'edge' ? Math.sign(way === 1 ? far : -far) || 1 : 0.8 * (way === 1 && !tall ? far : -far))];
+    if (shape === 'jump') {
+      const jumps = c.map((_, i) => round(i)), many = jumps.at(-1) + 1, grow = Array.from({ length: many }, () => span(0.65, 1.15));
+      jumps.forEach((k, i) => { wide[i] *= grow[k]; more[i] *= grow[k]; });
+      const boxes = grow.map((g, k) => { const a = left(jumps.indexOf(k)), b = left(jumps.lastIndexOf(k) + 1); return { mid: (a + b) / 2, w: (b - a) * 1.15, h: g * (big ? BIG : 1) * 1.15 }; });
+      // Thrown at the page until each one is clear of the others and of the line that is still up, and far from the last. If they do not fit, all get smaller.
+      const free = (x, y, w, h, land) => !(by && (by.tall ? x + w / 2 > by.left - 0.04 && x - w / 2 < by.right + 0.04 : y * by.row + h / 2 > 0.02)) && land.every((o, k) => (Math.abs(x - o.x) > (w + o.w) / 2 || Math.abs(y - o.y) > (h + o.h) / 2) && (k < land.length - 1 || Math.hypot(x - o.x, (y - o.y) * 1.6) > (by ? 0.25 : 0.45)));
+      let land = [];
+      for (size = 0.36 * cap * loud; land.length < many && size > 0.03; size *= 0.9) {
+        land = [];
+        for (const b of boxes) for (let go = 0; go < 60; go++) {
+          const w = b.w * size, h = b.h * size, x = span(-0.5, 0.5) * (0.92 * aspect - w), y = span(-0.5, 0.5) * (0.9 - h);
+          if (w < 0.92 * aspect && h < 0.9 && free(x, y, w, h, land)) { land.push({ x, y, w, h }); break; }
+        }
+      }
+      size /= 0.9;
+      spots = c.map((_, i) => { const k = jumps[i], o = land[k] ?? { x: 0, y: 0 }; return [o.x / size + left(i) + wide[i] / 2 - boxes[k].mid, o.y / size]; });
+      middle = [0, 0];
+      loose = true;
+    }
   } else {
     // Two up at once, in different sizes: both down, one at each side, or both across, one in each half.
     const vary = Math.min(1.05, span(0.6, 1.05) * loud), edge = 0.46 * aspect, gap = 0.04, sides = by ? [[-edge, by.left - gap], [by.right + gap, edge]].sort((a, b) => b[1] - b[0] - a[1] + a[0])[0] : null;
@@ -136,7 +167,7 @@ function place({ text, chorus, big, fold = 0, run = [text], nth = 0 }, aspect, p
   const first = c.map((_, i) => i);
   for (const w of short(text)) first.fill(w.from, w.from, w.from + w.n);
   c.forEach((x, i) => { if (i && joins(x)) first[i] = first[i - 1]; });
-  return { aspect, size, middle, tall, wide: wide.map((w, i) => w / more[i]), more, at: spots ?? at, first, pair, row, left: middle[0] - half, right: middle[0] + half };
+  return { aspect, loose, size, middle, tall, wide: wide.map((w, i) => w / more[i]), more, at: spots ?? at, first, pair, row, left: middle[0] - half, right: middle[0] + half };
 }
 /**
  * Fills `data` for this moment. `phrases` come from lines.js, `t` is where the song is in seconds or null, `hit` how hard a drum
@@ -155,8 +186,8 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
       const next = phrases[phrases.indexOf(p) + 1], fast = (a, b) => b && b.at - a.at < FAST && b.at - a.out < 0.1, stays = !!top?.look.pair && fast(top.p, p);
       const slot = stays ? 1 - top.slot : 0, down = p => /^[^\p{Script=Latin}0-9]{1,5}$/u.test(p.text);
       // Lines that are up together all go the same way, or they are hard to read. Down only if every one until the next slow line can.
-      let pair = stays ? top.look.tall && down(p) ? 'down' : 'across' : null;
-      if (!stays && fast(p, next)) {
+      let pair = sounds(p.text).all ? null : stays ? top.look.tall && down(p) ? 'down' : 'across' : null;
+      if (!stays && fast(p, next) && !sounds(p.text).all) {
         const run = [p];
         for (let i = phrases.indexOf(p); fast(phrases[i], phrases[i + 1]); i++) run.push(phrases[i + 1]);
         pair = aspect > 1 && run.every(down) && hash(run.map(p => p.text).join('')) % 5 < 3 ? 'down' : 'across';
@@ -174,7 +205,7 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
   return { on: cards.length > 0, word: cards.at(-1)?.p.text ?? '', chorus: !!cards.at(-1)?.p.chorus };
 }
 function draw({ p, look, slot, end, feel }, t, held, force, calm) {
-  const { aspect, size, middle, tall, wide, more, at, first } = look, last = p.times.length - 1, leave = Math.min(1, (end - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07, box = slot * MOST * 2;
+  const { aspect, loose, size, middle, tall, wide, more, at, first } = look, last = p.times.length - 1, leave = Math.min(1, (end - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07, box = slot * MOST * 2;
   p.times.forEach((when, i) => {
     const since = t - p.times[first[i]] + 0.03, age = t - when + 0.03;
     if (since < 0) return;
@@ -185,7 +216,7 @@ function draw({ p, look, slot, end, feel }, t, held, force, calm) {
     const pop = 1 + (calm ? 0 : (0.3 + shout * 0.6) * (1 - soft) * Math.exp(-since * (28 - shout * 12)) - soft * 0.45 * Math.exp(-since * 9)), shake = calm ? 0 : shout * size * 0.06 * Math.exp(-since * 7), tick = Math.floor(t * 30) + first[i] * 7;
     // A held note pulls its character out along the line, into the room of the next one, and lets go when that is sung.
     // Not if the next one is there already.
-    const room = Math.max(0, tall ? (0.48 + middle[1] + at[i][1] * size) / s - 0.5 : (0.48 * aspect - middle[0] - at[i][0] * size) / (wide[i] * s) - 0.5);
+    const room = loose ? 0 : Math.max(0, tall ? (0.48 + middle[1] + at[i][1] * size) / s - 0.5 : (0.48 * aspect - middle[0] - at[i][0] * size) / (wide[i] * s) - 0.5);
     const next = first[i + 1] === i + 1 ? p.times[i + 1] : 0, pull = Math.min(room, i === last ? (age > 0.35 ? held * 0.7 : 0) : t < next && next - when > 0.45 ? Math.max(0, Math.min(0.7, (age - 0.25) * 1.1)) : 0), w = wide[i] * s * pop * (tall ? 1 : 1 + pull), h = s * pop * (tall ? 1 + pull : 1) * leave;
     const x = middle[0] + Math.sin(tick * 12.9) * shake + at[i][0] * size * grow + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] + Math.sin(tick * 78.2) * shake + at[i][1] * size * grow - (tall ? pull * s / 2 : 0), half = wide[i] / 2 * 0.98, u = i + 0.5, deep = size * (p.chorus ? 0.1 : 0.045);
     data.set([x + deep, y - deep * leave, w, h, (u - half) / MOST, (u + half) / MOST, 0.5, slot], (box + i) * 8);

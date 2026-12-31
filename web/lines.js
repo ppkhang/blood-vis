@@ -250,7 +250,7 @@ const PARTICLE = /([はがをにへともでやてばけ]|から|まで|たり|�
 /** How bad it is to cut between two words, 0 to 9. `a` is all that belongs together before the cut, `last` its last word. */
 function tear(a, b, last) {
   const kana = /^[\p{Script=Hiragana}ー]+$/u, han = /\p{Script=Han}/u;
-  if (joins(b) || /[っッ]$/.test(a) || (/ん$/.test(a) && /^[だでじね]/.test(b)) || NEEDS.test(b) || (/く$/.test(a) && /^し[たて]/.test(b)) || (/[てで]$/.test(a) && kana.test(b) && AFTER.test(b)) || /^[ーっッんン'’]/.test(b) || /['’]$/.test(a)) return 9;
+  if (joins(b) || /[っッ]$/.test(a) || /([ぁ-んァ-ン])\1\1/.test(a.slice(-2) + b.slice(0, 2)) || (/ん$/.test(a) && /^[だでじね]/.test(b)) || NEEDS.test(b) || (/く$/.test(a) && /^し[たて]/.test(b)) || (/[てで]$/.test(a) && kana.test(b) && AFTER.test(b)) || /^[ーっッんン'’]/.test(b) || /['’]$/.test(a)) return 9;
   if (latin(b[0]) || latin(a.at(-1))) return kana.test(b) ? 9 : 1;
   // No particle follows を, so whatever does is a new word: を|の|ん|だ.
   if (last === 'を' && kana.test(b)) return 1;

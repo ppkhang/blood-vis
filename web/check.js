@@ -253,6 +253,9 @@ export async function lyrics() {
   const ph = (text, at, out) => ({ text, at, out, times: [...text].map(() => at) }), fastOnes = [ph('いぬ', 1, 1.47), ph('さかな', 1.5, 1.97), ph('とり', 2, 4)], slowOnes = [ph('いぬ', 1, 2.47), ph('さかな', 2.5, 4)];
   // Fast ones overlap, two at a time at most. Slow ones do not.
   tests.fastStay = up(fastOnes, 1.7) === 5 && up(fastOnes, 2.2) === 5 && up(fastOnes, 3.2) === 2 && up(slowOnes, 2.7) === 3;
+  // Lines that share the screen are tilted, and only those.
+  const tilts = list => { up(list, 1.7); return [...data].filter((v, i) => i % 8 === 7 && data[i - 1] === 1).map(v => Math.abs(v - Math.round(v / 4) * 4)); };
+  tests.tilt = tilts(fastOnes).length === 5 && tilts(fastOnes).every(v => v > 0.02 && v < 0.15) && tilts(slowOnes).every(v => v === 0);
   // A held last word stays while it is sung, but not for ever, and makes way for the next.
   tests.heldStay = up([ph('いぬ', 1, 2)], 2.5, 3) === 2 && up([ph('いぬ', 1, 2)], 3.3, 3) === 0 && up([ph('いぬ', 1, 2)], 2.1) === 0 && up([ph('いぬ', 1, 2)], 5, 9) === 0 && up([ph('いぬ', 1, 2), ph('さかな', 2.5, 4)], 2.8, 9) === 3;
   reset();

@@ -49,7 +49,7 @@ export function repeatIn(heard) {
 export const sheet = new OffscreenCanvas(CELL * MOST, CELL * 2);
 const pen = sheet.getContext('2d');
 export let version = 0;
-/** One box a character, behind it its shadow: middle x, y, width, height, then left and right edge in the sheet, 1 for the front or 0.5 for the shadow, and the row in the sheet. */
+/** One box a character, behind it its shadow: middle x, y, width, height, then left and right edge in the sheet, 1 for the front or 0.5 for the shadow, and four times the row in the sheet plus the tilt. */
 export const data = new Float32Array(COUNT * 8);
 export const log = [];
 /** What is on screen, newest last: { p: the phrase, look: from place(), slot: its row in the sheet, end: when it goes }. */
@@ -78,7 +78,11 @@ function place(text, aspect, power, row, slot) {
   // Too much English for one row: the second starts at the word nearest the middle.
   const starts = all > 10.5 ? c.map((x, i) => i).filter(i => i && c[i - 1] === ' ') : [];
   const turn = starts.length ? starts.reduce((a, i) => Math.abs(left(i) - all / 2) < Math.abs(left(a) - all / 2) ? i : a) : c.length, rows = [left(turn), all - left(turn)], n = Math.max(...rows);
-  const tall = !row && !narrow && c.length > 1 && c.length < 5 && rnd() < 0.5, size = (tall ? Math.min(0.45, 0.92 / n) : Math.min((turn < c.length ? 0.34 : 0.62) * (row ? 0.56 : 1), 0.86 * aspect / n)) * loud;
+  // Two lines up at once look better in different sizes.
+  const vary = row ? span(0.6, 1.05) : 1;
+  const tall = !row && !narrow && c.length > 1 && c.length < 5 && rnd() < 0.5, size = (tall ? Math.min(0.45, 0.92 / n) : Math.min((turn < c.length ? 0.34 : 0.62) * (row ? 0.56 * vary : 1), 0.86 * aspect / n * Math.min(1, vary))) * loud;
+  // And tilted, up to 8 degrees. Long ones less, so the ends do not run into the other line.
+  const tilt = row ? (rnd() < 0.5 ? -1 : 1) * span(0.5, 1) * Math.min(0.14, 0.1 / (n * size)) : 0;
   const middle = tall ? [span(0.12, 0.34) * aspect * (rnd() < 0.5 ? -1 : 1), 0] : [n * size < aspect * 0.6 ? span(-0.16, 0.16) * aspect : 0, row ? row * 0.21 : span(-0.1, 0.1)];
   pen.clearRect(0, slot * CELL, sheet.width, CELL);
   pen.textAlign = 'center';
@@ -100,7 +104,7 @@ function place(text, aspect, power, row, slot) {
   // For each character, the number of the one it comes in with.
   const first = c.map((_, i) => i);
   for (const w of short(text)) first.fill(w.from, w.from, w.from + w.n);
-  return { size, middle, tall, wide, at, first, row };
+  return { size, middle, tall, wide, at, first, row, tilt };
 }
 /**
  * Fills `data` for this moment. `phrases` come from lines.js, `t` is where the song is in seconds or null, `hit` how hard a drum
@@ -131,7 +135,7 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
   return { on: cards.length > 0, word: cards.at(-1)?.p.text ?? '' };
 }
 function draw({ p, look, slot, end }, t, held, calm) {
-  const { size, middle, tall, wide, at, first } = look, last = p.times.length - 1, leave = Math.min(1, (end - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07, box = slot * MOST * 2;
+  const { size, middle, tall, wide, at, first, tilt } = look, cos = Math.cos(tilt), sin = Math.sin(tilt), last = p.times.length - 1, leave = Math.min(1, (end - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07, box = slot * MOST * 2;
   p.times.forEach((when, i) => {
     const since = t - p.times[first[i]] + 0.03, age = t - when + 0.03;
     if (since < 0) return;
@@ -139,8 +143,8 @@ function draw({ p, look, slot, end }, t, held, calm) {
     // A held note pulls its character out along the line, into the room of the next one, and lets go when that is sung.
     // Not if the next one is there already.
     const next = first[i + 1] === i + 1 ? p.times[i + 1] : 0, pull = i === last ? (age > 0.35 ? held * 0.7 : 0) : t < next && next - when > 0.45 ? Math.max(0, Math.min(0.7, (age - 0.25) * 1.1)) : 0, w = wide[i] * s * pop * (tall ? 1 : 1 + pull), h = s * pop * (tall ? 1 + pull : 1) * leave;
-    const x = middle[0] + at[i][0] * s + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] + at[i][1] * s - (tall ? pull * s / 2 : 0), half = wide[i] / 2 * 0.98, u = i + 0.5;
-    data.set([x + size * 0.045, y - size * 0.045 * leave, w, h, (u - half) / MOST, (u + half) / MOST, 0.5, slot], (box + i) * 8);
-    data.set([x, y, w, h, (u - half) / MOST, (u + half) / MOST, 1, slot], (box + MOST + i) * 8);
+    const right = at[i][0] * s + (tall ? 0 : pull * wide[i] * s / 2), up = at[i][1] * s - (tall ? pull * s / 2 : 0), x = middle[0] + right * cos - up * sin, y = middle[1] + right * sin + up * cos, half = wide[i] / 2 * 0.98, u = i + 0.5;
+    data.set([x + size * 0.045, y - size * 0.045 * leave, w, h, (u - half) / MOST, (u + half) / MOST, 0.5, slot * 4 + tilt], (box + i) * 8);
+    data.set([x, y, w, h, (u - half) / MOST, (u + half) / MOST, 1, slot * 4 + tilt], (box + MOST + i) * 8);
   });
 }

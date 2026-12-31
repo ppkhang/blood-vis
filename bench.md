@@ -205,3 +205,13 @@ STILL, CALM, SWING, LIVE, HARD, HEAVY, MAX, PEAK. SWING, HEAVY and PEAK are new.
 - Worst flashes in one second, dense song locked to one level: PEAK 3.5 to 7.5 (average of six 5.7), MAX 4 to 8.5 (of three 6.2), MAX before this 5 to 7.5 (of three 6.2). All over the guideline of 3. Random colours make it vary between runs. Less flashing: 1.
 - Milliseconds a frame at 1920x1080: LIVE 15.3 (was 13.5), MAX 15 (was 15.6), PEAK 16.8.
 - `jumps()`: a level holds two seconds before it falls, one before it rises, unless there is a drop.
+
+## Lyrics read ahead and looked up (2026-12-31)
+
+Song files only. The model reads the whole file ahead of the music, lyrics come from lrclib.net by title, and they only count if they match what was heard.
+
+- Real files, share of what was heard that is in the lyrics found: a cover of 抜錨 0.72 to 0.87, YOUNG GIRL A rock cover 0.45. 少女レイ cover matched too. Matched within the first two to five pieces read.
+- BALALAIKA Acoustic Ver. (9Lana), more than half English, which the model cannot hear. No file here, so the real timed lyrics with made-up hearing (English as random kana, 15 % wrong, 20 % missing): right version 0.47, usual version 0.33, other songs 0. All 70 lines placed, half of them within 0.04 s, nine in ten within 0.17.
+- Words on time: offline film, every phrase starts within one frame. In a covered browser pane 0.27 s late in the middle, since it drew with gaps of up to a second.
+- Reading 8 s of song took 1.5 to 4 s with a game running and the processor at 99 %, against 0.2 to 0.7 s before. Loading the model took 21 s then. A song waits up to 10 s for its first words.
+- Lining up 69 versions after every piece was slow, so once one fits, only the best four are kept: under 0.1 s.

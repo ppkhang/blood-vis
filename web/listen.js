@@ -104,7 +104,11 @@ async function follow({ song, name, tag }) {
       best = null;
       // Songs half in English match badly, as the model only knows Japanese. A sheet timed for this very recording needs less proof.
       const need = f => f.shift !== null && Math.abs(f.shift) < 2 && Math.abs(f.s.long - long) < 3 ? MATCH * 0.4 : MATCH;
-      const fits = sheets.map(s => ({ s, ...align(s.lines, heard, done) })).filter(f => f.score >= need(f)).sort((a, b) => b.score / need(b) - a.score / need(a));
+      // Lyrics with times win over ones without that fit about as well.
+      const rank = f => f.score / need(f) * (f.shift === null ? 1 : 1.15);
+      // Read from the start without gaps so far.
+      const front = !todo.length || todo[0] === (total - todo.length) * (WINDOW - 2 * EDGE);
+      const fits = sheets.map(s => ({ s, ...align(s.lines, heard, done, front) })).filter(f => f.score >= need(f)).sort((a, b) => rank(b) - rank(a));
       if (fits.length) {
         best = fits[0];
         // Enough heard to tell: the rest need not be compared again.

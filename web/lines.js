@@ -25,21 +25,26 @@ export function tags(bytes) {
   return out;
 }
 
-/** What the song may be called. Video titles bury it: 【Singer】Song 歌いました - Channel. The best guess comes first. */
+const COVER = /\s*[-–—/／]?\s*(\bcovered\s+by\b|\bcover(ed)?\b(\s+by\b)?|を?歌いました|を?歌ってみた|を?歌った)\s*[-–—:：]?\s*/i;
+const VERSION = /\s*\b(acoustic|piano|live|remix|tv size|short|long)?\s*(ver\b\.?|version|arrange|remix|live)\s*$/i;
+/**
+ * What to search for, best first. Video titles bury the song: 【Singer】Song 歌いました - Channel, or Song / Original artist cover Singer.
+ * Lyrics belong to the original, so whoever covers it is left out and the original artist, if named, goes in.
+ */
 export function titles(name, { title = '', artist = '' } = {}) {
-  const out = [];
-  for (const raw of [title, name.replace(/\.\w+$/, '')]) {
-    if (!raw) continue;
-    const quoted = [...raw.matchAll(/[『「]([^』」]+)[』」]/g)].map(m => m[1]);
-    const bare = raw.replace(/【[^】]*】|\[[^\]]*\]|[(（][^)）]*[)）]|[『「][^』」]*[』」]/g, ' ').replace(/\b(covered by|feat\.?|ft\.?)\s.*$/i, ' ')
-      .replace(/歌いました|歌ってみた|を?歌った|\b(cover|official|music|video|mv|full|lyrics?|audio|rock arrange)\b/gi, ' ');
-    out.push(...quoted, ...bare.split(/\s[-_–—|｜/／]+\s|[_|｜/／]| - /));
-    // Another version of the song may be the only one with lyrics.
-    const version = /\s*\b(acoustic|piano|live|remix|tv size|short|long)?\s*(ver\b\.?|version|arrange|remix|live)\s*$/i;
-    out.push(...out.filter(t => version.test(t)).map(t => t.replace(version, '')));
+  const tidy = t => t.replace(/^[\s\-–—_.:/／]+|[\s\-–—_:/／]+$/g, '').replace(/\s+/g, ' '), singers = new Set(artist.split(/[/／_,&]/).concat(artist).map(plain)), songs = [], others = [], alike = [];
+  for (const raw of title ? [title] : [name.replace(/\.\w+$/, '')]) {
+    const quoted = [...raw.matchAll(/[『「]([^』」]+)[』」]/g)].map(m => m[1]), bare = raw.replace(/【[^】]*】|\[[^\]]*\]|[『「][^』」]*[』」]/g, ' / ');
+    // The same name in other letters: ループザルーム, Basket Worm.
+    for (const [, t] of bare.matchAll(/[(（]([^)）]+)[)）]/g)) if (!/feat|ft\.|cover|ver|mv|video|official|歌|full/i.test(t) && !/^\d+$/.test(t)) alike.push(t);
+    const flat = bare.replace(/[(（][^)）]*[)）]/g, ' ').replace(/\b(feat\.?|ft\.?)\s[^/／_|]*/i, ' ').replace(/\b(official|music|video|mv|full|lyrics?|audio|rock arrange)\b/gi, ' ');
+    // Behind the word "cover" stands who sings it, before it the song and whose it is.
+    const [before, after] = [flat.split(COVER)[0], flat.split(COVER).at(-1)], parts = (tidy(before) ? before : after).split(/\s[-–—|｜]+\s|[_|｜/／]/).map(tidy).filter(t => plain(t).length > 1 && !singers.has(plain(t)));
+    songs.push(...(quoted.length ? quoted : parts.slice(0, 1)));
+    others.push(...(quoted.length ? parts : parts.slice(1)));
   }
-  const seen = new Set([plain(artist)]);
-  return out.map(t => t.replace(/^[\s\-–—_.:]+|[\s\-–—_.:]+$/g, '').replace(/\s+/g, ' ')).filter(t => { const k = plain(t); return k.length > 1 && !seen.has(k) && seen.add(k); }).slice(0, 5);
+  const [song] = songs, out = [...others.slice(0, 1).map(o => `${song} ${o}`), ...songs, ...songs.filter(t => VERSION.test(t)).map(t => t.replace(VERSION, '')), ...alike.map(tidy), ...others], seen = new Set();
+  return out.filter(t => { const k = plain(t); return k.length > 1 && !seen.has(k) && seen.add(k); }).slice(0, 5);
 }
 
 /** Lyrics as [{ at, text }], `at` null when the lyrics carry no times. */
@@ -56,8 +61,9 @@ export function linesOf({ syncedLyrics, plainLyrics }) {
 /**
  * Lays the lyrics over what was heard ([character, second, how sure]). Returns { score, shift, lines }: how much of what was heard
  * is in the lyrics, 0 to 1, how many seconds later this file is than the lyrics' own times, and for each line its characters as [character, second, 1, what stands before it: 0 nothing, 1 a break, 2 a space between English words].
+ * `done`: all of the file was heard. `front`: everything up to some point was, and nothing after it.
  */
-export function align(lines, heard, done) {
+export function align(lines, heard, done, front = done) {
   const none = { score: 0, shift: null, lines: [] }, L = [], H = heard.map(([c, t]) => ({ n: plain(c), t })).filter(h => h.n);
   lines.forEach(({ at, text }, line) => {
     const chars = [], all = [...text];
@@ -75,11 +81,12 @@ export function align(lines, heard, done) {
     for (let i = 0; i + 2 < n; i++) where.set(piece(L, i), [...(where.get(piece(L, i)) ?? []), i]);
     for (let j = 0; j + 2 < m; j++) for (const i of where.get(piece(H, j)) ?? []) gaps.push(H[j].t - L[i].est);
     for (const g of gaps) for (const b of [-1, 0, 1]) bins.set(Math.round(g) + b, (bins.get(Math.round(g) + b) ?? 0) + 1);
-    const [at, votes] = [...bins].sort((a, b) => b[1] - a[1])[0] ?? [0, 0];
+    // A chorus fits every time it comes, so when it is close the smaller shift wins.
+    const pull = ([g, v]) => v / (1 + Math.abs(g) / 100), [at, votes] = [...bins].sort((a, b) => pull(b) - pull(a))[0] ?? [0, 0];
     if (votes >= Math.max(5, m * 0.08)) shift = median(gaps.filter(g => Math.abs(g - at) <= 1.5));
   }
-  // Without times to go by, half a song could be laid over the wrong chorus, so that waits until all of it was heard.
-  if (shift === null && !done) return none;
+  // Without times to go by, a piece from the middle could be laid over the wrong chorus.
+  if (shift === null && !front) return none;
   // The longest way through both in order, where neighbours that match together count double.
   const w = m + 1, best = new Uint16Array((n + 1) * w), step = new Uint8Array((n + 1) * w);
   for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) {
@@ -88,7 +95,8 @@ export function align(lines, heard, done) {
     if (left > top) { top = left; how = 2; }
     if (L[i - 1].n === H[j - 1].n && (shift === null || Math.abs(H[j - 1].t - L[i - 1].est - shift) < 4)) {
       const both = best[k - w - 1] + (step[k - w - 1] === 3 ? 2 : 1);
-      if (both >= top) { top = both; how = 3; }
+      // While only the front was heard, the first chorus it fits is the right one.
+      if (done || shift !== null ? both >= top : both > top) { top = both; how = 3; }
     }
     best[k] = top; step[k] = how;
   }
@@ -119,6 +127,12 @@ export function align(lines, heard, done) {
       l.chars.forEach(c => { c.t = s === undefined || c.est === null ? undefined : c.est + s; });
     }
   });
+  // Lyrics without times: lines nothing was heard of share the time between their neighbours, if that is about how fast people sing.
+  if (L[0].est === null) for (let a = 0, b; a < out.length; a = b) {
+    for (b = a + 1; b < out.length && out[b].chars[0]?.t === undefined; ) b++;
+    const from = out[a].chars.at(-1)?.t, to = out[b]?.chars[0].t, lost = out.slice(a + 1, b).flatMap(l => l.chars), whole = lost.reduce((x, c) => x + size(c.c), 0) + 2, each = (to - from) / whole;
+    if (from !== undefined && each > 0.08 && each < 0.4) lost.reduce((x, c) => { c.t = from + x * each; return x + size(c.c); }, 1);
+  }
   return { score: kept / m, shift, lines: out.filter(l => l.chars.length && l.chars[0].t !== undefined).map(l => ({ guess: !!l.guess, chars: l.chars.map(c => [c.c, c.t, 1, c.cut]) })) };
 }
 

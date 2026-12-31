@@ -226,6 +226,15 @@ export async function lyrics() {
   const mixed = linesOf({ syncedLyrics: '[00:10.00]青い時計が止まる\n[00:14.00]I don\'t remember yesterday\n[00:18.00]静かな駅で待つ now\n[00:22.00]朝が来るまで歩く' });
   const part = align(mixed, [...as('青い時計が止まる', 0.9, 10.3), ...as('あどんりめば', 0.5, 14.5), ...as('静かな駅で待つ', 0.9, 18.3), ...as('朝が来るまで歩く', 0.9, 22.3)], false), both = plan([], [], part.lines);
   tests.english = both.some(p => p.text.startsWith("I don't")) && Math.abs(both.find(p => p.text.startsWith('I')).at - 14.3) < 0.3 && !both.some(p => /^t|\s$|don$/.test(p.text));
+  const asks = (title, artist) => titles('x.mp3', { title, artist });
+  tests.original = asks('青い時計 / 時計屋 cover 歌手', '歌手')[0] === '青い時計 時計屋' && asks('歌手『青い時計』/ 時計屋【FULL】Cover', '歌手 / うたて')[0] === '青い時計 時計屋' && asks('青い時計 - 時計屋 / Covered by 歌手', '歌手')[0] === '青い時計 時計屋';
+  tests.noSinger = !asks('青い時計 / 時計屋 -Cover- 歌手', '歌手社').some(t => t.includes('歌手')) && asks('【歌手】 青い時計(Blue Clock) 歌いました【Cover】', '歌手').join() === '青い時計,Blue Clock';
+  // No times in the lyrics, and only the front heard: the first of two choruses, and an unheard line gets a place in between.
+  const twice = linesOf({ plainLyrics: '青い時計が止まる\n静かな駅で待つ\n朝が来るまで歩く\n窓の外は雨\n青い時計が止まる\n静かな駅で待つ' }), start = align(twice, [...as('青い時計が止まる', 0.9, 5), ...as('朝が来るまで歩く', 0.9, 8.6)], false, true);
+  tests.noTimes = start.lines.length === 3 && Math.abs(start.lines[0].chars[0][1] - 5) < 0.01 && start.lines[1].chars[0][1] > 6.4 && start.lines[1].chars.at(-1)[1] < 8.6;
+  // The song opens with its chorus, which comes back a minute later: the first one was meant.
+  const chorus = '青い時計が止まる静かな駅で待つ', back = linesOf({ syncedLyrics: `[00:01.00]${chorus}\n[00:30.00]朝が来るまで歩く\n[01:10.00]${chorus}` });
+  tests.firstChorus = Math.abs(align(back, as(chorus, 0.9, 1.4), false).shift) < 3;
   tests.version = titles('【MV】Some Song Acoustic Ver. _ Singer.mp3').includes('Some Song');
   tests.otherSong = other.score < 0.1;
   const all = plan(heard, [], got.lines);

@@ -24,9 +24,9 @@ export async function player(id, box, failed) {
   const frame = document.createElement('iframe');
   // This page only lets in frames that agree to be here, which YouTube's does not say. Such a frame gets in, but without any sign-in.
   frame.credentialless = true;
-  frame.allow = 'autoplay; encrypted-media; fullscreen';
+  frame.allow = 'autoplay; encrypted-media';
   frame.title = 'YouTube player';
-  frame.src = `https://www.youtube.com/embed/${id}?${new URLSearchParams({ enablejsapi: 1, playsinline: 1, autoplay: 1, origin: location.origin })}`;
+  frame.src = `https://www.youtube.com/embed/${id}?${new URLSearchParams({ enablejsapi: 1, playsinline: 1, autoplay: 1, fs: 0, origin: location.origin })}`;
   box.replaceChildren(frame);
   return new Promise((done, no) => {
     const stop = m => { no(new Error(m)); failed(m); };

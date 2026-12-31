@@ -2,6 +2,7 @@
 import { analyser, lyrics } from './sound.js';
 import * as words from './words.js';
 import { newBand, listen, seat, move } from './band.js';
+import { newMemory, remember, recall } from './memory.js';
 
 const KICK = 0, SNARE = 1, HAT = 2, DROP = 5, BANDS = 1168, HITS = 1312, FULL = 36, BUSY = 37, BRIGHT = 38, BASS = 39, FORM = 44;
 const NOTE = 48, PITCH = 49, CHORD = 50, BUILD = 51, GAP = 52, BPM = 53, BEAT = 54, HUSH = 56, POWER = 43, TIER = 13, LEVEL = 3, LEAD = 17, BENT = 18, HOLDS = 19, VOICE = 25, SHIFT = 26, STRAIN = 27, PHRASE = 10, MOVED = 11, STROKE = 12, WEIGHT = 32, SCENE = 34, BREAK = 33, RIFF = 21, PHASE = 55;
@@ -263,12 +264,12 @@ const lamps = { KICK: -9, SNARE: -9, HAT: -9, RIFF: -9, NOTE: -9, CHORD: -9, BEA
 /** Who plays right now, and which window follows whom. */
 export const band = newBand();
 
+const tint = to => { inks = to; inksAt = now; tints.push({ at: now, tier, inks }); };
 /** Swaps the colours, at most every two seconds: fast full-screen flashes can trigger seizures. */
 function recolour() {
   if (now - inksAt < (calm.checked ? 4 : 2)) return;
   const { set } = looks[tier];
-  inks = set[(set.indexOf(inks) + 1) % set.length];
-  inksAt = now;
+  tint(set[(set.indexOf(inks) + 1) % set.length]);
 }
 
 /** A window onto the page. Unless zoomed it lines up with everything around it, like a lens over the form. `cut`: 0 box, 1 circle, 2 slanted, 3 diamond. */
@@ -286,10 +287,21 @@ const LAYOUTS = {
   copies: (a, o) => { const k = o(); return Array.from({ length: 6 }, (_, i) => box((-0.36 + i * 0.144) * a * way, 0.3 - i * 0.12, 0.2, 0.14, k, 1 + i % 2, 1.8)); },
   half: (a, o) => [box(a / 4, 0, a / 4 + 0.01, 0.51, o(), 1)],
 };
-/** A hard cut: the next layout and the next of four camera places. */
-function cut(big) {
+// Every scene shown so far, so a passage that comes back gets the scene it had. `left`: when each step was last on.
+export let scenes = [];
+let memory = newMemory(), left = [], tints = [], ago = 0;
+/** A hard cut: the next layout and the next of four camera places, or the ones this passage had before. */
+function cut(big, then = ago && scenes.filter(x => x.tier === tier && Math.abs(x.at - now + ago) < 1).sort((a, b) => Math.abs(a.at - now + ago) - Math.abs(b.at - now + ago))[0]) {
   cutAt = scrambleAt = now; // a new scene is enough at once: no stacked glitch on top of it
+  cutBeat = beats;
+  snares = 0;
   shots++;
+  if (then) {
+    ({ shots, shape, yaw, variant } = then);
+    // The two seconds between colour changes hold here too.
+    if (inks !== then.inks && (inksAt === now || now - inksAt >= (calm.checked ? 4 : 2))) tint(then.inks);
+  }
+  scenes.push({ at: now, tier, shots, shape, yaw, variant, inks, again: then ? then.again + 1 : 0 });
   const a = W / H, [low, top] = [[-0.4, 0.8], [0.45, 1.25], [-0.4, 0.8], [-0.4, 0.8], [0.35, 0.95], [-0.08, 0.08], [0.25, 0.75], [-0.4, 0.8]][shape], lean = shots % 2 ? 1 : -1;
   yaw += 1.3;
   way = lean;
@@ -322,6 +334,8 @@ function reshape(s, next) {
   }
   const look = looks[tier];
   if (next) look.next++;
+  // Back after a while: this step starts from its first scene again, so a chorus opens the way the last one did.
+  else if (now - (left[tier] ?? -99) > 4) { look.next = 0; shots = -1; inks = look.set[0]; }
   shape = look.order[look.next % look.order.length];
   pageNo = 0;
   variant++;
@@ -412,12 +426,18 @@ export function step(dt, ear) {
   silent = s[LEVEL] < 0.01 ? silent + dt : 0;
   // A song that just started always seems to climb, so build-ups only count after a few seconds.
   played = silent > 2.5 ? 0 : played + dt;
+  remember(memory, new Float32Array(blood.memory.buffer, state + 64 * 4, 12), new Float32Array(blood.memory.buffer, state + BANDS * 4, 32), dt);
+  // A passage heard before is replayed: its scenes and colours come back at the moments they came then.
+  ago = recall(memory, dt);
+  // Loops would show the same few scenes all song, so after three replays the scenes are new again.
+  if (ago && scenes.findLast(x => x.at <= now - ago)?.again > 2) ago = 0;
   const build = s[BUILD] * Math.max(0, Math.min(1, (played - 6) / 3));
   // A long silence means a new song, which gets a new set of looks.
-  if (silent > 2.5 && silent - dt <= 2.5) { looks = tier ? [] : [looks[0]]; if (!looks[tier]) reshape(s); }
+  if (silent > 2.5 && silent - dt <= 2.5) { looks = tier ? [] : [looks[0]]; scenes = []; tints = []; left = []; ago = 0; memory = newMemory(); if (!looks[tier]) reshape(s); }
   // Songs wobble between two steps, so a step down waits a second. A step up shows at once, or it would come after the music.
   if (s[TIER] === tier) tierAt = now;
   const changed = s[TIER] !== tier && (s[DROP] || now - tierAt > (s[TIER] > tier ? 0.1 : 1));
+  left[tier] = changed ? now - dt : left[tier];
   if (changed) tier = s[TIER];
   const rule = STEPS[tier], soft = tier < 2;
   if (!looks[tier] && !changed) reshape(s);
@@ -493,7 +513,9 @@ export function step(dt, ear) {
     if (s[SNARE]) { snares++; push(0.8); if (broken && now - cutAt > 0.4) glitch(0, 1, long * 0.8, snares); }
     if (loud && s[BEAT] && beats % 32 === 31 && s[BPM]) glitch(1, 4, 60 / s[BPM]);
     if (s[STROKE]) push(s[BREAK]);
-    if (s[MOVED] || (s[CHORD] && rested > 8)) recolour();
+    const shade = ago && tints.findLast(x => x.at <= now - ago);
+    if (!ago) { if (s[MOVED] || (s[CHORD] && rested > 8)) recolour(); }
+    else if (shade && shade.tier === tier && shade.inks !== inks && now - inksAt >= (still ? 4 : 2)) tint(shade.inks);
     // A fast fill: the picture sticks. Not again for a while, or fast drumming would keep it stuck.
     if (s[KICK] || s[SNARE]) taps = [...taps.filter(t => now - t < 0.6), now];
     if (!still && rule.force && taps.length >= 5 && now - stuckAt > (loud ? 3 : 6)) { glitch(0, 7, 0.2); if (loud) glitch(1, 10, 0.2); stuckAt = now; }
@@ -504,13 +526,15 @@ export function step(dt, ear) {
     const slow = still ? 2 : 1, since = now - cutAt, led = rested < 8, wait = led ? (tier > 2 ? 6 : 10) : rule.beats * 0.5 * slow + 1.5, late = since > wait + 2 || (since > wait && s[WEIGHT] > 0.2);
     // The drums change scenes too: a fill lands on the next page, and when the kick leaves the page empties to the bare form.
     const bars = s[BEAT] && beats - cutBeat >= rule.beats * slow, big = s[WEIGHT] > 0.6 && beats - cutBeat >= 4 * slow;
-    const turns = s[PHRASE] || s[SCENE] || (!soft && since > 3 && (bars || big)) || (!led && (bars || (soft && s[CHORD] && since > 5))) || late;
+    // In a passage heard before, the pages turn where they did then, on the nearest hit.
+    const due = ago && scenes.find(x => x.tier === tier && x.at + ago > cutAt + 0.5 && x.at + ago <= now + 0.07), landed = due && (s[KICK] || s[SNARE] || s[BEAT] || now - ago - due.at > 0.1);
+    const turns = ago ? landed || s[SCENE] || late : s[PHRASE] || s[SCENE] || (!soft && since > 3 && (bars || big)) || (!led && (bars || (soft && s[CHORD] && since > 5))) || late;
     if (since > 1.5 * slow && !readable && turns) {
       cutBeat = beats;
       pageNo++;
-      if (pageNo >= rule.pages || (s[PHRASE] && rested > 6)) { reshape(s, true); if (loud) { frozenTill = now + 0.1; seed++; } }
-      cut(false);
-      if (s[SCENE] === 3) boxes.length = 1;
+      if (!due && (pageNo >= rule.pages || (s[PHRASE] && rested > 6))) { reshape(s, true); if (loud) { frozenTill = now + 0.1; seed++; } }
+      cut(false, due || undefined);
+      if (s[SCENE] === 3 || due?.bare) { boxes.length = 1; scenes.at(-1).bare = true; }
     }
   }
   // Outside the chain above, so a word can land on any hit, drops included.

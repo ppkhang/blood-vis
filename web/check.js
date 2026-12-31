@@ -413,3 +413,66 @@ export async function jumps(wasm = 'vis.wasm', louder = 14) {
   await off.startRendering();
   return steps.join(', ');
 }
+
+/** One 6.4 s piece played five times in a row, after a few seconds of something else. Lists what is heard differently from one time to the next. */
+export async function repeats(kind = 'dense', wasm = 'vis.wasm') {
+  const { song: whole } = kind === 'dense' ? await denseSong(1, 14) : await sungSong(), rate = 44100, piece = Math.round(6.4 * rate), start = Math.round(4 * rate), rounds = 5, song = new AudioBuffer({ length: start + piece * rounds, sampleRate: rate });
+  const from = whole.getChannelData(0), to = song.getChannelData(0);
+  to.set(from.subarray(0, start));
+  for (let r = 0; r < rounds; r++) to.set(from.subarray(start, start + piece), start + r * piece);
+  const blood = (await WebAssembly.instantiateStreaming(fetch(wasm, { cache: 'no-store' }))).instance.exports, [state, spec, fine, side] = [2364 * 4, 1024, 1024, 1024].map(n => blood.blood_alloc(n, 16) >>> 0), names = { 0: 'kick', 1: 'snare', 2: 'hat', 21: 'riff', 48: 'note', 50: 'chord', 10: 'line', 11: 'moved', 34: 'scene', 5: 'drop' }, seen = {}, big = [], tiers = [];
+  new Uint8Array(blood.memory.buffer, state, 2364 * 4).fill(0);
+  const off = new OfflineAudioContext(1, song.length, rate), src = new AudioBufferSourceNode(off, { buffer: song }), an = newAnalyser(off);
+  src.connect(an).connect(off.destination);
+  src.start();
+  const step = i => {
+    const t = i / 60;
+    if (t > song.duration - 0.05) return;
+    off.suspend(t).then(() => {
+      an.getByteFrequencyData(new Uint8Array(blood.memory.buffer, spec, 1024));
+      blood.vis_hear(state, 2364, spec, 1024, 1 / 60);
+      an.fine.getByteFrequencyData(new Uint8Array(blood.memory.buffer, fine, 1024));
+      an.side.getByteFrequencyData(new Uint8Array(blood.memory.buffer, side, 1024));
+      blood.vis_lead(state, 2364, fine, 1024, side, 1024, 1 / 60);
+      const s = new Float32Array(blood.memory.buffer, state, 64), r = Math.floor((t - 4.02) / 6.4), at = t - 4 - r * 6.4;
+      if (r >= 0) {
+        for (const [k, n] of Object.entries(names)) if (s[k]) ((seen[n] ??= Array.from({ length: rounds }, () => []))[r] ??= []).push(+at.toFixed(2));
+        if (s[32] > 0.6 && !(big[r]?.at(-1) > at - 0.15)) (big[r] ??= []).push(+at.toFixed(2));
+        (tiers[r] ??= new Set()).add(s[13]);
+      }
+      step(i + 1);
+      off.resume();
+    });
+  };
+  step(1);
+  await off.startRendering();
+  seen.big = Array.from({ length: rounds }, (_, r) => big[r] ?? []);
+  // The first time through it is still learning the song, so the others are compared with the second.
+  return Object.fromEntries([...Object.entries(seen).map(([n, all]) => {
+    const near = (a, b) => a.filter(x => b.some(y => Math.abs(x - y) < 0.06)).length;
+    return [n, { heard: all.map(a => a.length).join(' '), sameAsSecond: all.slice(2).map(a => Math.round(200 * near(a, all[1]) / Math.max(1, a.length + all[1].length)) + '%').join(' ') }];
+  }), ['steps', tiers.map(x => [...x].join('/')).join(' ')]]);
+}
+
+/** Verse and chorus three times over on the real page: which scenes each chorus gets, and how much alike they are. */
+export async function choruses(sing = 6.4, shout = 12.8) {
+  const { step, takeOver, clock } = await import('./form.js'), form = await import('./form.js'), rate = 44100, n = x => Math.round(x * rate);
+  const bright = async song => { const o = new OfflineAudioContext(1, song.length, rate), a = new AudioBufferSourceNode(o, { buffer: song }), f = new BiquadFilterNode(o, { type: 'highshelf', frequency: 2500, gain: 14 }); a.connect(f).connect(o.destination); a.start(); return o.startRendering(); };
+  const verse = (await sungSong()).song.getChannelData(0), chorus = (await bright((await denseSong(1, 18)).song)).getChannelData(0), round = sing + shout, song = new AudioBuffer({ length: n(round * 3), sampleRate: rate }), to = song.getChannelData(0);
+  for (let r = 0; r < 3; r++) { to.set(verse.subarray(n(2), n(2 + sing)), n(r * round)); to.set(chorus.subarray(n(4), n(4 + shout)), n(r * round + sing)); }
+  const off = new OfflineAudioContext(1, song.length, rate), src = new AudioBufferSourceNode(off, { buffer: song }), an = newAnalyser(off);
+  src.connect(an).connect(off.destination);
+  src.start();
+  takeOver(true);
+  // Three silent seconds first: a new song.
+  for (let i = 0; i < 180; i++) step(1 / 60, null);
+  const zero = clock();
+  const next = i => { if (i / 60 > song.duration - 0.05) return; off.suspend(i / 60).then(() => { step(1 / 60, an); next(i + 1); off.resume(); }); };
+  next(1);
+  await off.startRendering();
+  takeOver(false);
+  const rounds = [[], [], []];
+  for (const x of form.scenes) { const t = x.at - zero, r = Math.floor(t / round); if (t > 0 && r < 3) rounds[r].push({ at: +(t - r * round).toFixed(1), look: [x.tier, x.shape, x.shots, x.inks.slice(0, 3).map(v => Math.round(v * 9)).join('')].join('.') + (x.again ? '*' : '') }); }
+  const same = (a, b) => a.filter(x => b.some(y => Math.abs(x.at - y.at) < 0.3 && x.look.replace('*', '') === y.look.replace('*', ''))).length + ' of ' + a.length;
+  return { rounds: rounds.map(r => r.map(x => x.at + ' ' + x.look).join('  ')), secondLikeFirst: same(rounds[1], rounds[0]), thirdLikeSecond: same(rounds[2], rounds[1]) };
+}

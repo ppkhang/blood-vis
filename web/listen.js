@@ -174,7 +174,7 @@ async function lookUp(name, tag) {
   }));
   // The same lyrics are often there many times over. The first site to have them gets the credit.
   const all = new Map();
-  for (const s of found.flat()) { const k = s.lines.map(l => l.text).join('') + (s.lines[0]?.at != null); if (s.lines.length && !all.has(k)) all.set(k, s); }
+  for (const s of found.flat()) { const k = s.lines.map(l => l.text).join('') + (s.lines[0]?.at != null); if (s.lines.length && (all.get(k)?.from ?? s.from) === s.from) all.set(k, s); }
   return [...all.values()];
 }
 

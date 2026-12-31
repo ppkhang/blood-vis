@@ -366,9 +366,18 @@ function lettering(s) {
   if (s[BPM]) for (let i = 0; i < 16; i++) { const x = W - (16 - i) * 11 * u - 22 * u; if (i < beats % 16 || (beats && beats % 16 === 0)) line(x, 42 * u, 7 * u, 12 * u); else line(x, 52 * u, 7 * u, 2 * u); }
 }
 
-let last = 0, side = 0, readable = false, pace = 16, slowFor = 0;
+let last = 0, side = 0, readable = false, pace = 16, slowFor = 0, drawing = null, drawnAt = 0;
+/** Whether the graphics chip is done with the last frame. A fast screen asks for frames quicker than a slow chip draws them, and every one waiting in line makes the picture later. */
+export function ready() {
+  // Never wait for ever: a chip that was reset does not answer.
+  if (drawing && gl.getSyncParameter(drawing, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() - drawnAt < 250) return false;
+  gl.deleteSync(drawing);
+  drawing = null;
+  return true;
+}
 function frame(t) {
   requestAnimationFrame(frame);
+  if (!stepped && !ready()) return;
   // Gaps over 0.2 s are a hidden tab, not a slow one.
   const gap = t - last;
   if (!stepped && gap < 200) {
@@ -632,6 +641,9 @@ export function step(dt, ear) {
   gl.uniform1f(show.u('split'), !still && now < splitTill ? 0.012 : 0);
   gl.uniform1f(show.u('flip'), flip);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  drawing = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  drawnAt = performance.now();
+  gl.flush();
   canvas.dataset.form = NAMES[shape];
   canvas.dataset.step = tier;
 }

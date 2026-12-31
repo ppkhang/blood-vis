@@ -259,7 +259,9 @@ $('file').onchange = guard(async e => { const f = e.target.files[0]; e.target.va
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', guard(async e => { e.preventDefault(); if (e.dataTransfer.files[0]) await playFile(e.dataTransfer.files[0]); }));
 // Browsers only share sound together with a picture, so the video is asked for and ignored.
-$('pc').onclick = guard(() => capture(() => navigator.mediaDevices.getDisplayMedia({ video: true, audio: RAW, systemAudio: 'include' })));
+// The browser only shares sound together with a picture, so it gets the smallest and slowest one: recording the screen costs drawing time.
+const TINY = { width: { max: 64 }, height: { max: 64 }, frameRate: { max: 1 } };
+$('pc').onclick = guard(() => capture(() => navigator.mediaDevices.getDisplayMedia({ video: TINY, audio: RAW, systemAudio: 'include' })));
 $('mic').onclick = guard(() => capture(() => navigator.mediaDevices.getUserMedia({ audio: RAW })));
 $('demo').onclick = guard(demo);
 $('stop').onclick = stop;

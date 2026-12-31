@@ -217,3 +217,26 @@ Song files only. The model reads the whole file ahead of the music, lyrics come 
 - Lining up 69 versions after every piece was slow, so once one fits, only the best four are kept: under 0.1 s.
 - Covers, 22 files from video sites: the original's lyrics are there under the song's title for 19. Not on lrclib.net at all, also not under the original artist: バスケットワーム, よくばり, 東京は夜.
 - ザネリ and シザーハンズ (covers, matched with the originals' lyrics): matched after 3 % of the file. ザネリ has no times there and scored 0.74 to 0.91. シザーハンズ first sat 70 s off, since it opens with a chorus that comes back; now 0 to 2 s from the first piece on.
+
+## Lyrics timed by ear (2027-01-01)
+
+The model is asked twice: what is sung, and, once the lyrics are known, when each of those characters is sung. Run on whole songs outside the browser, lines placed by ear, before and after:
+
+| Song | Before | After |
+|---|---|---|
+| うみなおし | 24 of 81 | 67 of 82 |
+| 乙女解剖 | 41 of 95 (translation counted) | 47 of 55 |
+| プロポーズ | 53 of 57 | 56 of 57 |
+| ボッカデラベリタ | 17 of 53 | 34 of 53 |
+| スーサイドパレヱド | 11 of 48 | 25 of 57 |
+| Penguin's Detour | 46 of 48 | 48 of 48 |
+| ダリラ | no lyrics | 27 of 33 |
+| ヒステリックナイトガール | not run | 23 of 42 |
+
+- Line starts against the lyrics' own times, 42 s of four songs: usually 0.06 to 0.11 s off, nine in ten within 0.24 to 0.51 s.
+- The same with those times moved by up to 0.8 s at random: 0.14 to 0.15 s on three songs, before 0.18 to 0.63. On 乙女解剖 that lands on a repeat 18 s away, from so short a piece.
+- No times at all: better on 乙女解剖 and うみなおし, still up to 2.4 s off on lines the model does not hear.
+- Why the model went silent: the same music gave 0 characters read from second 42 and 26 from second 43. A push of 1 against silence gives 169 right characters where there were 115 (four songs, 42 s each) and costs nothing.
+- Tried and dropped: only the middle of the stereo picture (57 right down to 39), a wider search without times, and vowels from the plain sound, which picked the right lyrics 45 to 64 % of the time, where guessing gives 50 (measured in another session).
+- Wrong lyrics are still turned down: two songs against another song's lyrics, score 0.
+- Phrases on screen for under 0.3 s: 8 to 1 and 9 to 2 on two songs.

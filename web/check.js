@@ -255,6 +255,9 @@ export async function lyrics() {
   // One sound, one piece: しょ and ティ. っ is a beat of its own.
   tests.joined = seen('しょうじょ', 1) === 2 && seen('しょうじょ', 1.21) === 3 && seen('しょうじょ', 1.31) === 5 && seen('ティー', 1) === 2 && seen('きって', 1) === 1
     && plan([], [], [{ guess: false, chars: as('ァィゥァィゥキョキョ', 1, 10).map((c, i) => [...c, i ? 0 : 1, 1]) }]).every((p, i) => !i || !/^[ァィゥョ]/.test(p.text));
+  // Lines that come again next to each other are the chorus. One that comes again alone is not.
+  const lay2 = words => plan([], [], words.map((w, k) => ({ guess: false, chars: as(w, 1, 1 + k * 4) }))), chorusOf = words => lay2(words).filter(p => p.chorus).map(p => p.text).join('');
+  tests.chorus = chorusOf(['まどのそと', 'ねこがなく', 'いぬがなく', 'あめがふる', 'ねこがなく', 'いぬがなく']) === 'ねこがなくいぬがなくねこがなくいぬがなく' && chorusOf(['ねこがなく', 'まどのそと', 'ねこがなく']) === '';
   // Screamed words are bigger than plain ones and soft ones smaller, and they stay so when the voice changes later.
   const tallAt = (force, later = force) => { reset(); for (let k = 0; k < 120; k++) show([{ text: '時計', at: 1, times: [1, 1], out: 9 }], 1 + k / 60, 1 / 60, { force: k < 30 ? force : later }, 1.78, true); return data[30 * 8 + 3]; };
   tests.force = tallAt(0.95) > tallAt(0.6) * 1.05 && tallAt(0.2) < tallAt(0.6) * 0.85 && tallAt(0.95, 0.2) === tallAt(0.95);

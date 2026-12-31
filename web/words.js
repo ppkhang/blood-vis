@@ -70,9 +70,9 @@ export function short(text) {
 /** Small kana that make one sound with the character before: しょ, ティ. Not っ, which is a beat of its own. */
 export const joins = c => /^[ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ]/.test(c ?? '');
 
-/** Where a phrase stands. The same words always get the same place, so a chorus looks like itself. `pair`: 'down' or 'across' when lines come so fast that two are up at once, and `by` is the look of the one that is there already. */
-function place(text, aspect, power, pair, by, slot) {
-  const c = [...text], loud = 0.65 + 0.35 * power, narrow = /[\p{Script=Latin}0-9]/u.test(text);
+/** Where a phrase stands. The same words always get the same place, so a chorus looks like itself. `pair`: 'down' or 'across' when lines come so fast that two are up at once, and `by` is the look of the one that is there already. The chorus is always big. */
+function place(text, aspect, power, pair, by, slot, chorus) {
+  const c = [...text], loud = chorus ? 1.08 : 0.65 + 0.35 * power, narrow = /[\p{Script=Latin}0-9]/u.test(text);
   let seed = 7;
   for (const x of c) seed = seed * 31 + x.codePointAt(0) >>> 0;
   const rnd = () => (seed = seed * 1664525 + 1013904223 >>> 0) / 2 ** 32, span = (a, b) => a + rnd() * (b - a);
@@ -85,7 +85,7 @@ function place(text, aspect, power, pair, by, slot) {
   let middle = tall ? [span(0.12, 0.34) * aspect * (rnd() < 0.5 ? -1 : 1), 0] : [n * size < aspect * 0.6 ? span(-0.16, 0.16) * aspect : 0, span(-0.1, 0.1)], row = 0;
   if (pair) {
     // Two up at once, in different sizes: both down, one at each side, or both across, one in each half.
-    const vary = span(0.6, 1.05) * loud, edge = 0.46 * aspect, gap = 0.04, sides = by ? [[-edge, by.left - gap], [by.right + gap, edge]].sort((a, b) => b[1] - b[0] - a[1] + a[0])[0] : null;
+    const vary = Math.min(1.05, span(0.6, 1.05) * loud), edge = 0.46 * aspect, gap = 0.04, sides = by ? [[-edge, by.left - gap], [by.right + gap, edge]].sort((a, b) => b[1] - b[0] - a[1] + a[0])[0] : null;
     const side = sides ?? (rnd() < 0.5 ? [-edge, -0.1 * aspect] : [0.1 * aspect, edge]), room = side[1] - side[0], down = Math.min(0.4 * vary, 0.9 / n, room);
     tall = pair === 'down';
     // Beside one that goes down there is only that side. Under or over one that goes across there is the whole width.
@@ -121,7 +121,7 @@ function place(text, aspect, power, pair, by, slot) {
 }
 /**
  * Fills `data` for this moment. `phrases` come from lines.js, `t` is where the song is in seconds or null, `hit` how hard a drum
- * lands right now, `held` how long the singer has been on one note, both 0 to 1, `sung` whether anyone sings, `force` how hard they push, 0 to 1. Returns { on, word }.
+ * lands right now, `held` how long the singer has been on one note, both 0 to 1, `sung` whether anyone sings, `force` how hard they push, 0 to 1. Returns { on, word, chorus }.
  */
 export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 1, force = 0.6 }, aspect, calm) {
   const p = t === null ? undefined : phrases.findLast(p => p.at - 0.03 <= t && t < p.out);
@@ -143,7 +143,7 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
         pair = aspect > 1 && run.every(down) && [...run.map(p => p.text).join('')].reduce((a, x) => a * 31 + x.codePointAt(0) >>> 0, 7) % 5 < 3 ? 'down' : 'across';
       }
       if (stays) top.end = top.p.out + STAY;
-      cards = [...(stays ? [top] : []), top = { p, slot, feel: [], look: place(p.text, aspect, power, pair, stays ? top.look : null, slot) }];
+      cards = [...(stays ? [top] : []), top = { p, slot, feel: [], look: place(p.text, aspect, power, pair, stays ? top.look : null, slot, p.chorus) }];
       log.push({ word: p.text, late: +(t - p.at).toFixed(3) });
     }
     top.end = p.out;
@@ -152,7 +152,7 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
   if (top && sung && t < Math.max(top.end, top.p.out) + 0.05) top.end = Math.max(top.end, Math.min(t + 0.15, top.p.out + HOLD));
   cards = cards.filter(c => t < c.end);
   for (const c of cards) draw(c, t, c === top ? held : 0, force, calm);
-  return { on: cards.length > 0, word: cards.at(-1)?.p.text ?? '' };
+  return { on: cards.length > 0, word: cards.at(-1)?.p.text ?? '', chorus: !!cards.at(-1)?.p.chorus };
 }
 function draw({ p, look, slot, end, feel }, t, held, force, calm) {
   const { size, middle, tall, wide, at, first } = look, last = p.times.length - 1, leave = Math.min(1, (end - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07, box = slot * MOST * 2;
@@ -167,8 +167,8 @@ function draw({ p, look, slot, end, feel }, t, held, force, calm) {
     // A held note pulls its character out along the line, into the room of the next one, and lets go when that is sung.
     // Not if the next one is there already.
     const next = first[i + 1] === i + 1 ? p.times[i + 1] : 0, pull = i === last ? (age > 0.35 ? held * 0.7 : 0) : t < next && next - when > 0.45 ? Math.max(0, Math.min(0.7, (age - 0.25) * 1.1)) : 0, w = wide[i] * s * pop * (tall ? 1 : 1 + pull), h = s * pop * (tall ? 1 + pull : 1) * leave;
-    const x = middle[0] + Math.sin(tick * 12.9) * shake + at[i][0] * size * grow + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] + Math.sin(tick * 78.2) * shake + at[i][1] * size * grow - (tall ? pull * s / 2 : 0), half = wide[i] / 2 * 0.98, u = i + 0.5;
-    data.set([x + size * 0.045, y - size * 0.045 * leave, w, h, (u - half) / MOST, (u + half) / MOST, 0.5, slot], (box + i) * 8);
+    const x = middle[0] + Math.sin(tick * 12.9) * shake + at[i][0] * size * grow + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] + Math.sin(tick * 78.2) * shake + at[i][1] * size * grow - (tall ? pull * s / 2 : 0), half = wide[i] / 2 * 0.98, u = i + 0.5, deep = size * (p.chorus ? 0.1 : 0.045);
+    data.set([x + deep, y - deep * leave, w, h, (u - half) / MOST, (u + half) / MOST, 0.5, slot], (box + i) * 8);
     data.set([x, y, w, h, (u - half) / MOST, (u + half) / MOST, 1, slot], (box + MOST + i) * 8);
   });
 }

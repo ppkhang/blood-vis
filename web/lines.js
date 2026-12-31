@@ -264,12 +264,16 @@ function phrases(chars) {
 export function plan(heard, eager, lines) {
   const parts = c => c.reduce((a, h, i) => { if (!i || h[1] - c[i - 1][1] > 0.8) a.push([]); a.at(-1).push(h); return a; }, []);
   const covered = t => lines.some(({ chars }) => t > chars[0][1] - 1 && t < chars.at(-1)[1] + 1), all = [];
-  const add = part => {
+  const add = (part, chorus = false) => {
     const chars = part.flatMap((c, i) => i && (c[3] === 2 || (c[3] === 1 && latin(c[0]) && latin(part[i - 1][0]))) ? [[' ', c[1]], c] : [c]);
-    all.push({ text: chars.map(c => c[0]).join(''), at: chars[0][1], times: chars.map(c => c[1]) });
+    all.push({ text: chars.map(c => c[0]).join(''), at: chars[0][1], times: chars.map(c => c[1]), chorus });
   };
   // Real lyrics are shown whole. From the model alone, only the words it was sure of, and sounds it heard over and over.
-  for (const { chars } of lines) phrases(chars).forEach(add);
+  // The chorus: two lines or more in a row that all come again. One line alone may just be a common one.
+  const key = l => l && l.chars.map(c => plain(c[0])).join(''), many = new Map();
+  for (const l of lines) many.set(key(l), (many.get(key(l)) ?? 0) + 1);
+  const comes = lines.map(l => many.get(key(l)) > 1);
+  lines.forEach(({ chars }, k) => phrases(chars).forEach(p => add(p, comes[k] && !!(comes[k - 1] || comes[k + 1]))));
   const even = (word, at, end) => [...word].map((c, i, a) => [c, at + (end - at) * i / a.length]);
   const chant = p => { const r = repeatIn(p); if (r) for (let i = 0, n = Math.max(1, Math.round(0.6 / ((r.end - r.at) / r.count))); i < r.count; i += n) add(even(r.word.repeat(Math.min(n, r.count - i)).slice(0, 12), r.at + (r.end - r.at) * i / r.count, r.at + (r.end - r.at) * Math.min(1, (i + n) / r.count))); return r; };
   const free = parts(heard).filter(p => !covered(p[0][1]) && !covered(p.at(-1)[1]));

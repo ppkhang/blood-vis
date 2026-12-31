@@ -665,7 +665,8 @@ export function step(dt, ear) {
   gl.uniform1f(page.u('wordOn'), word.on ? 1 : 0);
   // Front: whichever ink stands out most from the ground. Edge: the ground itself.
   const light = i => inks[i * 3] * 0.3 + inks[i * 3 + 1] * 0.6 + inks[i * 3 + 2] * 0.1, by = [1, 2, 3].sort((a, b) => Math.abs(light(b) - light(0)) - Math.abs(light(a) - light(0)));
-  gl.uniform3i(page.u('wordInk'), by[0], by[1], 0);
+  // The chorus is the other way round.
+  gl.uniform3i(page.u('wordInk'), ...(word.chorus ? [0, by[1], by[0]] : [by[0], by[1], 0]));
   gl.uniform2f(page.u('res'), W, H);
   // Three colours at first, the fourth from the middle of the step.
   gl.uniform3fv(page.u('ink'), rise > 0.45 || tier < 1 ? inks : [...inks.slice(0, 9), ...inks.slice(3, 6)]);

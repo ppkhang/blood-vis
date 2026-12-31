@@ -208,7 +208,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn } = await import('./words.js'), { titles, tags, linesOf, align, sharpen, plan } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset } = await import('./words.js'), { titles, tags, linesOf, align, sharpen, plan } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -242,6 +242,15 @@ export async function lyrics() {
   tests.translated = linesOf({ syncedLyrics: '[00:01.00]青い時計が止まる\n[00:01.10]蓝色时钟停止\n[00:05.00]静かな駅で待つ\n[00:05.10]在安静车站' }).map(l => l.at).join() === '1,5';
   tests.stamps = linesOf({ syncedLyrics: '[01:02:50] 青い\n[01:05.25]時計\n[01:09] 朝' }).map(l => l.at).join() === '62.5,65.25,69';
   tests.links = ['https://www.youtube.com/watch?v=abcdefghijk&list=x', 'https://youtu.be/abcdefghijk?t=3', 'https://m.youtube.com/watch?app=desktop&v=abcdefghijk', 'https://www.youtube.com/shorts/abcdefghijk'].every(u => videoIn(u) === 'abcdefghijk') && videoIn('some song name') === null;
+  // Quick to sing, however long to write: one or two syllables. Three and up, and all Japanese, come character by character.
+  const quick = w => short(w).length === 1;
+  tests.short = ['straight', 'light', 'go', "don't", 'strange', 'watched', 'baby', 'little', 'wanted'].every(quick) && !['yesterday', 'beautiful', 'tomorrow', '時計', 'ダダダ', 'きれい'].some(quick);
+  // What is on screen at second `t`. 30 is where the shadows end.
+  const seen = (text, t) => { reset(); const times = [...text].map((_, i) => 1 + i * 0.1); show([{ text, at: 1, times, out: 9 }], t, 0.016, {}, 1.78, true); return [...text].filter((_, i) => data[(30 + i) * 8 + 2] > 0).length; };
+  tests.onScreen = seen('light', 1) === 5 && seen('yesterday', 1) === 1 && seen('時計', 1) === 1 && seen('ダダダ', 1.11) === 2 && seen('light 時計', 1) === 5;
+  reset();
+  const rapid = plan([], [], [{ guess: false, chars: 'straight through strange crowds breathe bright night dreams'.split(' ').flatMap((w, k) => [...w].map((c, i) => [c, 10 + k * 0.18 + i * 0.01, 1, !i && k ? 2 : 0, 0.2])) }]);
+  tests.rapid = rapid.length < 5 && rapid.every(p => p.out - p.at > 0.45 && [...p.text].length <= 30) && rapid.map(p => p.text).join(' ').split(' ').length === 8;
   tests.version = titles('【MV】Some Song Acoustic Ver. _ Singer.mp3').includes('Some Song');
   tests.otherSong = other.score < 0.1;
   const all = plan(heard, [], got.lines);

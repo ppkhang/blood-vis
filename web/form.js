@@ -111,7 +111,7 @@ const page = program(FULLSCREEN, `
   uniform sampler2D form, before; uniform vec2 res; uniform vec3 ink[4]; uniform vec4 box[${MAX}], look[${MAX}]; uniform float kind[${MAX}], shift[${MAX}];
   uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform sampler2D words; uniform ivec3 wordInk; uniform float wordOn, wordClear;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  vec4 get(vec2 q) { return texture(form, vec2(q.x * res.y / res.x, q.y) + .5); }
+  vec4 get(vec2 q) { return textureLod(form, vec2(q.x * res.y / res.x, q.y) + .5, 0.); }
   vec3 tones(vec4 f, int k) {
     vec3 c = f.r > .74 ? ink[(k + 1) % 4] : f.r > .42 ? ink[(k + 2) % 4] : ink[(k + 3) % 4];
     return mix(mix(ink[k], c, f.a), ink[k], f.g * f.a * .8);
@@ -177,20 +177,20 @@ const page = program(FULLSCREEN, `
     // Melting: columns below a line repeat the pixel at that line.
     float col = floor(q.x * 90.), line = .5 - melt * (.35 + .75 * hash(vec2(col, floor(col / 7.))));
     vec2 from = vec2(q.x, melt > 0. && -q.y > line - .02 ? -line : q.y);
-    vec3 c = ink[0];
+    // Only the front window is painted, and textures are read without mip levels: both matter on built-in graphics chips.
+    vec3 c = ink[0]; int top = -1; float rim = 0.;
     for (int i = 0; i < boxes; i++) {
       vec2 e = q - box[i].xy; int cut = int(look[i].w);
       if (cut == 2) e.x += e.y * .6;
       vec2 d = abs(e) - box[i].zw; float in_ = cut == 1 ? length(e) - box[i].z : cut == 3 ? abs(e.x) + abs(e.y) - box[i].z : max(d.x, d.y);
-      if (in_ < 0.) {
-        vec2 l = (from - box[i].xy) * look[i].x + look[i].yz;
-        c = i > 0 && in_ > -.004 ? ink[(int(shift[i]) + 1) % 4] : paint(l, int(kind[i]), (int(shift[i]) + bump) % 4);
-      }
+      if (in_ < 0.) { top = i; rim = in_; }
     }
+    if (top > 0 && rim > -.004) c = ink[(int(shift[top]) + 1) % 4];
+    else if (top >= 0) c = paint((from - box[top].xy) * look[top].x + look[top].yz, int(kind[top]), (int(shift[top]) + bump) % 4);
     // Lyrics stand in front of everything, but the same glitches tear them, except while they should be read. A thick edge keeps them readable on anything.
     if (wordOn > .5) {
-      vec2 z = wordClear > .5 ? whole : q, at = vec2(z.x * res.y / res.x, z.y) + .5; vec4 w = texture(words, at); float edge = 0.;
-      for (int i = 0; i < 8; i++) edge = max(edge, texture(words, at + vec2(cos(float(i) * .785) * res.y / res.x, sin(float(i) * .785)) * .011).a);
+      vec2 z = wordClear > .5 ? whole : q, at = vec2(z.x * res.y / res.x, z.y) + .5; vec4 w = textureLod(words, at, 0.); float edge = 0.;
+      for (int i = 0; i < 8; i++) edge = max(edge, textureLod(words, at + vec2(cos(float(i) * .785) * res.y / res.x, sin(float(i) * .785)) * .011, 0.).a);
       if (w.a > .5) c = ink[w.r > .75 ? wordInk.x : wordInk.y]; else if (edge > .5) c = ink[wordInk.z];
     }
     o = vec4(c, 1);
@@ -210,8 +210,10 @@ const texture = (w, h, format = gl.RGBA8) => { const t = gl.createTexture(); gl.
 const target = t => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return f; };
 const type = document.createElement('canvas'), g = type.getContext('2d');
 let W, H, made = [], smooth, formTex, formTo, wordTex, wordTo, pages, pageTo, typeTex;
+// How much of the full resolution is drawn. Late frames pile up, and then the picture runs behind the music.
+let sharp = 1;
 function resize() {
-  const d = Math.min(1.5, devicePixelRatio);
+  const d = Math.min(1.5, devicePixelRatio) * sharp;
   W = canvas.width = type.width = Math.max(1, Math.round(innerWidth * d));
   H = canvas.height = type.height = Math.max(1, Math.round(innerHeight * d));
   canvas.style.width = innerWidth + 'px';
@@ -219,7 +221,7 @@ function resize() {
   made.forEach(([kind, x]) => gl['delete' + kind](x));
   smooth = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, smooth);
-  const rb = [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].map(([f, a]) => { const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, f, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, a, gl.RENDERBUFFER, r); return r; });
+  const rb = [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].map(([f, a]) => { const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 2, f, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, a, gl.RENDERBUFFER, r); return r; });
   formTex = texture(W, H);
   wordTex = texture(W, H);
   pages = [texture(W, H), texture(W, H)];
@@ -286,7 +288,7 @@ const LAYOUTS = {
 };
 /** A hard cut: the next layout and the next of four camera places. */
 function cut(big) {
-  cutAt = now;
+  cutAt = scrambleAt = now; // a new scene is enough at once: no stacked glitch on top of it
   shots++;
   const a = W / H, [low, top] = [[-0.4, 0.8], [0.45, 1.25], [-0.4, 0.8], [-0.4, 0.8], [0.35, 0.95], [-0.08, 0.08], [0.25, 0.75], [-0.4, 0.8]][shape], lean = shots % 2 ? 1 : -1;
   yaw += 1.3;
@@ -364,9 +366,17 @@ function lettering(s) {
   if (s[BPM]) for (let i = 0; i < 16; i++) { const x = W - (16 - i) * 11 * u - 22 * u; if (i < beats % 16 || (beats && beats % 16 === 0)) line(x, 42 * u, 7 * u, 12 * u); else line(x, 52 * u, 7 * u, 2 * u); }
 }
 
-let last = 0, side = 0, readable = false;
+let last = 0, side = 0, readable = false, pace = 16, slowFor = 0;
 function frame(t) {
   requestAnimationFrame(frame);
+  // Gaps over 0.2 s are a hidden tab, not a slow one.
+  const gap = t - last;
+  if (!stepped && gap < 200) {
+    pace += (gap - pace) * 0.05;
+    slowFor = pace > 20 ? slowFor + gap : 0;
+    // shortcut: a screen that only runs at 30 Hz also ends up at 0.7. Compare against the screen's own rate if anyone has one.
+    if (slowFor > 1500 && sharp > 0.75) { sharp *= 0.84; slowFor = 0; pace = 16; resize(); }
+  }
   const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000));
   last = t;
   if (!stepped) step(dt, analyser);
@@ -386,6 +396,8 @@ export function step(dt, ear) {
   ear?.side.getByteFrequencyData(new Uint8Array(blood.memory.buffer, side2, BINS));
   blood.vis_lead(state, STATE, fine, BINS, side2, BINS, dt);
   const s = new Float32Array(blood.memory.buffer, state, 64).slice();
+  // The two loudest looks flash too much for this switch, whatever is taken out of them.
+  if (still) s[TIER] = Math.min(s[TIER], 2);
   const ease = (v, to, rate) => v + (to - v) * Math.min(1, dt * rate);
 
   silent = s[LEVEL] < 0.01 ? silent + dt : 0;
@@ -394,9 +406,9 @@ export function step(dt, ear) {
   const build = s[BUILD] * Math.max(0, Math.min(1, (played - 6) / 3));
   // A long silence means a new song, which gets a new set of looks.
   if (silent > 2.5 && silent - dt <= 2.5) { looks = tier ? [] : [looks[0]]; if (!looks[tier]) reshape(s); }
-  // Songs wobble between two steps. Only one that lasts is a new section: 3 s, or 1 s for a big jump, or at once on a drop.
+  // Songs wobble between two steps, so a step down waits a second. A step up shows at once, or it would come after the music.
   if (s[TIER] === tier) tierAt = now;
-  const changed = s[TIER] !== tier && (s[DROP] || now - tierAt > 1);
+  const changed = s[TIER] !== tier && (s[DROP] || now - tierAt > (s[TIER] > tier ? 0.1 : 1));
   if (changed) tier = s[TIER];
   const rule = STEPS[tier], soft = tier < 2;
   if (!looks[tier] && !changed) reshape(s);
@@ -405,7 +417,7 @@ export function step(dt, ear) {
   // In the singer's own range a syllable strikes like a drum does, so while they sing only a drum or heavy picking counts there.
   if (s[KICK] || s[SNARE]) drumAt = now;
   if (s[VOICE] > 0.5 && now - drumAt > 0.05 && s[BREAK] < 0.5) hits.fill(0, 3, 8);
-  hits.forEach((h, i) => { if (h) hitAt[i] = now; struck[i] = h ? rule.reach : struck[i] * Math.exp(-dt * (7 + i * 1.5)); });
+  hits.forEach((h, i) => { if (h) hitAt[i] = now; struck[i] = h ? rule.reach * (still ? 0.3 : 1) : struck[i] * Math.exp(-dt * (7 + i * 1.5)); });
   // The singer leads. While they sing, the small drums step back a little. A held note winds the form up, and the next one lets it go.
   const rested = now - sungAt;
   if (s[VOICE] > 0.3) sungAt = now;
@@ -469,7 +481,7 @@ export function step(dt, ear) {
     if (stack && s[WEIGHT] > 0.6) { glitch(1, tier === 4 ? 11 : 2, 0.1); if (tier === 4) burst = Math.max(burst, 0.2); scrambleAt = now; }
     else if (stack && s[KICK]) { glitch(1, 2, long * 0.7, beats % 7); scrambleAt = now; }
     if (stack && s[CHORD]) { glitch(0, 9, long); scrambleAt = now; }
-    if (s[SNARE]) { snares++; push(0.8); if (broken) glitch(0, 1, long * 0.8, snares); }
+    if (s[SNARE]) { snares++; push(0.8); if (broken && now - cutAt > 0.4) glitch(0, 1, long * 0.8, snares); }
     if (loud && s[BEAT] && beats % 32 === 31 && s[BPM]) glitch(1, 4, 60 / s[BPM]);
     if (s[STROKE]) push(s[BREAK]);
     if (s[MOVED] || (s[CHORD] && rested > 8)) recolour();
@@ -510,7 +522,7 @@ export function step(dt, ear) {
   // The last part of the beat before a page turn winds up: the camera draws back and speeds up into the cut.
   const next = rested > 8 && s[BPM] && beats - cutBeat + 1 >= rule.beats * (still ? 2 : 1) ? Math.max(0, (s[PHASE] - 0.55) / 0.45) ** 2 : 0;
   // The clock itself: at rest, plus the last hit dying away, plus the wind-up and any build-up. In a gap it stops dead.
-  const speed = s[HUSH] || s[GAP] ? 0 : rule.rest + rush + (next * 0.4 + build * 0.6) * rule.rush * (still ? 0.3 : 1);
+  const speed = s[HUSH] || s[GAP] ? 0 : (still ? 0.4 : 1) * (rule.rest + rush) + (next * 0.4 + build * 0.6) * rule.rush * (still ? 0.3 : 1);
   rush *= Math.exp(-dt * (rush > rule.rush * 0.4 ? 14 : 5));
   flow += dt * (shape === TUNNEL ? speed * 0.5 : speed);
   yaw += dt * rule.spin * (speed - rush * 0.7) * way;

@@ -162,12 +162,13 @@ const vocadb = (host, from) => async q => {
   if (!res.ok) throw new Error(res.status);
   return (await res.json()).items.flatMap(s => s.lyrics.filter(l => l.translationType === 'Original' && l.value).map(l => ({ id: host + l.id, from, long: s.lengthSeconds, lines: linesOf({ plainLyrics: l.value }) })));
 };
-/** What every site has for these titles. A site that does not answer is left out: the others, or the model alone, will do. */
+/** What every site has for these titles. A site that does not answer is left out and counted in `down`: the others, or the model alone, will do. */
 async function lookUp(name, tag) {
+  let down = 0;
   const found = await Promise.all([lrclib, vocadb('vocadb.net', 'VocaDB'), vocadb('utaitedb.net', 'UtaiteDB')].map(async ask => {
     const got = new Map();
     for (const q of titles(name, tag)) {
-      try { for (const s of await ask(q)) got.set(s.id, s); } catch { break; }
+      try { for (const s of await ask(q)) got.set(s.id, s); } catch { down++; break; }
       await wait(300);
     }
     return [...got.values()];
@@ -175,7 +176,7 @@ async function lookUp(name, tag) {
   // The same lyrics are often there many times over. The first site to have them gets the credit.
   const all = new Map();
   for (const s of found.flat()) { const k = s.lines.map(l => l.text).join('') + (s.lines[0]?.at != null); if (s.lines.length && (all.get(k)?.from ?? s.from) === s.from) all.set(k, s); }
-  return [...all.values()];
+  return { found: [...all.values()], down };
 }
 
 let era = 0, at = 0, model;
@@ -185,7 +186,7 @@ let live = null;
 async function follow({ song, live: length, name, tag }) {
   const along = live = length ? { x: song = new Float32Array(Math.ceil(length * RATE)), there: new Uint8Array(Math.ceil(length * 10)) } : null;
   const mine = ++era, long = song.length / RATE, todo = [], heard = [], eager = [], ears = new Map(), asked = new Map();
-  let sheets = [], best = null, deaf = null, locked = false, chosen = null;
+  let sheets = [], best = null, deaf = null, locked = false, chosen = null, online = null;
   for (let t = 0; t < long - 1; t += WINDOW - 2 * EDGE) todo.push(t);
   const total = todo.length;
   // The words are known now, so each part is asked when they are sung. Again only if they turn out to belong elsewhere.
@@ -243,9 +244,10 @@ async function follow({ song, live: length, name, tag }) {
       for (const { key, found } of asked.values()) if (key === best.s.id) for (const [c, s] of found) { if (!sung.has(c.line)) sung.set(c.line, []); sung.get(c.line)[c.i] = s; }
       best.lines = sharpen(best.lines, sung);
     }
-    postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, guess: !!(best && guess), sheet: !!(best && (deaf || !guess)), from: best?.s.from, score: best?.score ?? 0, tried: sheets.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf });
+    postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, guess: !!(best && guess), sheet: !!(best && (deaf || !guess)), from: best?.s.from, score: best?.score ?? 0, tried: sheets.length, online, words: heard.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf });
   };
-  const looked = lookUp(name, tag).then(s => {
+  const looked = lookUp(name, tag).then(({ found: s, down }) => {
+    online = { found: s.length, down };
     // Without times, lyrics say nothing about what comes next.
     sheets = along ? s.filter(x => x.lines[0]?.at != null) : s;
     if (along) return tell(false);

@@ -139,6 +139,19 @@ async function listenAlong(mine) {
   };
 }
 
+/** What to tell about the lyrics. Whenever there are none it starts with "No", and says why. `live`: from YouTube, heard as it plays. */
+export function news({ sheet, guess, from, deaf, done, read, plan, online, tried, words }, live) {
+  const part = live || done ? '' : ` ${Math.round(read * 100)}% read.`;
+  if (sheet) return `Lyrics: from ${from}, matched.${part}`;
+  if (guess) return `Lyrics: from ${from}, checking them against the singing...`;
+  if (!online) return `Lyrics: looking them up...${part}`;
+  const why = !online.found ? online.down ? 'No lyrics: a lyrics site did not answer. Try again later.' : 'No lyrics found online for this song.'
+    : !tried ? 'No timed lyrics found, and YouTube needs those. Playing the song as a file may work.'
+    : (live && !deaf ? words > 100 : done) ? 'No matching lyrics: the ones online are not what is sung here.' : '';
+  if (!why) return live ? 'Lyrics: found some, waiting for the singing to match...' : `Lyrics: found some, comparing them.${part}`;
+  if (deaf) return `${why} The speech model is not installed either.`;
+  return why + (done && !plan.length ? ' No Japanese singing heard either.' : ` Showing what I hear${live ? ', a bit late' : ''}.`) + part;
+}
 let worker, onPlan, ready, say = () => {}, shown = [];
 /** Where the song is right now, in seconds, or null when that is not known. */
 export const songTime = () => song ? $('audio').currentTime : tube ? tube.clock() : null;
@@ -160,9 +173,7 @@ function ear() {
     if (data.error) return say(`Lyrics stopped: ${data.error}`);
     shown = tube ? keep(shown, data.plan, tube.clock()) : data.plan;
     onPlan?.(shown);
-    if (tube && !data.deaf) say(data.sheet ? `Lyrics: from ${data.from}, matched.` : data.guess ? `Lyrics: from ${data.from}, checking them against the singing...` : 'Lyrics: listening along...');
-    else if (!data.done) say(`Lyrics: ${Math.round(data.read * 100)}% read${data.sheet ? `, matched with ${data.from}` : ''}`);
-    else say(data.sheet ? `Lyrics: from ${data.from}, matched.` : data.deaf ? 'Lyrics: none found, and the speech model is not installed.' : data.plan.length ? 'Lyrics: none found online, showing what the model heard.' : 'Lyrics: no Japanese singing found.');
+    say(news(data, !!tube));
   };
   made.onerror = e => { if (made === worker) { ready?.(); say(`Lyrics could not start: ${e.message ?? 'the page could not load the reader'}`, true); } };
   made.postMessage({ warm: true });

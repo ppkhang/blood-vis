@@ -707,11 +707,11 @@ export function step(dt, ear) {
 }
 
 let idle;
-const wake = () => {
+const wake = (e, stay = 2500) => {
   document.body.classList.remove('idle');
   clearTimeout(idle);
   // Nothing playing yet: look again later, since a source can take a while to start.
-  idle = setTimeout(() => $('stop').hidden ? wake() : document.body.classList.add('idle'), 2500);
+  idle = setTimeout(() => $('stop').hidden ? wake() : document.body.classList.add('idle'), stay);
 };
 ['pointermove', 'pointerdown', 'keydown'].forEach(e => addEventListener(e, wake));
 
@@ -732,7 +732,10 @@ try {
   gl.bufferData(gl.ARRAY_BUFFER, words.data.byteLength, gl.STREAM_DRAW);
   $('words').onchange = e => {
     words.reset();
-    const say = (m, failed) => { $('note').textContent = m; if (failed) e.target.checked = false; };
+    const say = (m, failed) => {
+      // The bar hides while a song plays, so it comes back for bad news.
+      if (m.startsWith('No') && m.slice(0, 25) !== $('note').textContent.slice(0, 25)) wake(null, 8000);
+      $('note').textContent = m; if (failed) e.target.checked = false; };
     lyrics(e.target.checked, got => { phrases = got; }, say);
   };
   new Float32Array(blood.memory.buffer, state, STATE)[FORM] = 1;

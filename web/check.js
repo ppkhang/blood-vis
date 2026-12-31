@@ -263,6 +263,9 @@ export async function lyrics() {
   const said = (text, at, out) => ({ text, at, out }), kept = keep([said('さかな', 4, 6), said('ふる', 6, 8)], [said('さか', 4.5, 5.2), said('かな', 5.2, 5.8), said('ねこ', 5.8, 7), said('いぬ', 7, 8)], 5);
   tests.keepLate = keep([], [said('さか', 1, 2), said('かな', 4, 6), said('ねこ', 6, 7)], 5).map(p => p.text).join() === 'さか,ねこ' && keep([said('さかな', 4, 6)], [said('とり', 1, 2), said('さかな', 4.2, 6)], 5).map(p => p.text).join() === 'とり,さかな';
   tests.keep = kept.map(p => p.text).join() === 'さかな,ねこ,いぬ' && kept[0].out === 5.8 && keep([said('さかな', 1, 2)], [said('ねこ', 6, 7)], 5).length === 1;
+  const { news } = await import('./sound.js'), say = (d, live = true) => news({ plan: [], read: 0.5, online: { found: 0, down: 0 }, tried: 0, words: 0, ...d }, live), some = { online: { found: 3, down: 0 }, tried: 3 };
+  tests.news = say({}).startsWith('No lyrics found') && say({ online: { found: 0, down: 1 } }).includes('did not answer') && say({ online: { found: 2, down: 0 } }).startsWith('No timed') && say({ ...some, words: 101 }).startsWith('No matching')
+    && say({}, false).includes('50% read') && [say({ online: null }), say(some), say({ ...some, sheet: true, from: 'x' }), say({ ...some, guess: true, from: 'x' }), say(some, false)].every(m => m.startsWith('Lyrics:'));
   tests.slideNot = !slide(own, as('ぼくらはきょうもてくてくあるいた', 0.9, 16)).sure && !slide(own, as('さか', 0.9, 16)).sure && !slide(own, []).sure;
   tests.version = titles('【MV】Some Song Acoustic Ver. _ Singer.mp3').includes('Some Song');
   tests.otherSong = other.score < 0.1;

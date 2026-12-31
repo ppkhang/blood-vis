@@ -253,7 +253,7 @@ export async function lyrics() {
   reset();
   // Short to sing, long to write: as quick as a short word, and enough of them together to be read.
   const sum = w => Math.round(beats(w).reduce((a, b) => a + b, 0) / 1.3 * 10) / 10;
-  tests.beats = ['straight', 'go', 'strange', 'watched'].every(w => sum(w) === 1) && sum('little') === 2 && sum('yesterday') === 3 && beats('きゃ')[1] < 0.2;
+  tests.beats = ['straight', 'go', 'strange', 'watched'].every(w => sum(w) === 1) && sum('little') === 2 && sum('yesterday') === 3 && beats('きゃっと').every(b => b === 1);
   const quick = plan([], [], [{ guess: false, chars: 'straight through strange crowds breathe bright night dreams'.split(' ').flatMap((w, k) => [...w].map((c, i) => [c, 10 + k * 0.18 + i * 0.01, 1, !i && k ? 2 : 0, 0.2])) }]);
   tests.quick = quick.length < 5 && quick.every(p => p.out - p.at > 0.45 && [...p.text].length <= 30) && quick.map(p => p.text).join(' ').split(' ').length === 8;
   tests.links = ['https://www.youtube.com/watch?v=abcdefghijk&list=x', 'https://youtu.be/abcdefghijk?t=3', 'https://m.youtube.com/watch?app=desktop&v=abcdefghijk', 'https://www.youtube.com/shorts/abcdefghijk'].every(u => videoIn(u) === 'abcdefghijk') && videoIn('some song name') === null;

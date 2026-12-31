@@ -6,11 +6,11 @@ const plain = c => c.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, x => 
 // What is worth showing: letters, and the apostrophe inside a word. English letters go by much faster than Japanese ones.
 const letter = c => plain(c) || (/['’]/.test(c) ? "'" : ''), latin = c => /[\p{Script=Latin}0-9'’]/u.test(c);
 /**
- * How long each character of a line takes to sing, a kana being 1. English goes by syllables, not letters: "straight" is as quick as "go".
+ * How long each character of a line takes to sing, a Japanese one being 1. English goes by syllables, not letters: "straight" is as quick as "go".
  * shortcut: syllables are counted by their vowels, good to about one in ten words. A word list if that shows.
  */
 export function beats(text) {
-  const out = [...text].map(c => /[ゃゅょぁぃぅぇぉャュョァィゥェォ]/.test(c) ? 0.1 : 1);
+  const out = [...text].map(() => 1);
   for (const m of text.matchAll(/[\p{Script=Latin}0-9'’]+/gu)) {
     const from = [...text.slice(0, m.index)].length, n = [...m[0]].length, w = m[0].toLowerCase(), sung = w.replace(/(?<=[^aeiouyl])e$|(?<=[^aeiouytd])ed$|(?<=[^aeiouyscgxz])es$/, '').match(/[aeiouyà-ü]+/g)?.length || 1;
     out.fill(1.3 * sung / n, from, from + n);
@@ -207,11 +207,11 @@ function phrases(chars) {
     const enough = now?.length > 2 && word[0][1] - now[0][1] > 0.7;
     if (!now || word[0][3] === 1 || word[0][1] - now.at(-1)[1] > 0.6 || wide > LONG || letters > ROW || (enough && !kana)) out.push(word); else now.push(...word);
   }
-  // Gone before it can be read, as with short words sung like a machine gun: what follows so soon joins it, over two rows if it has to. So does one leftover sung at once with the phrase before it.
+  // Gone before it can be read, so what follows at once joins it, if there is room. Short English words sung like a machine gun are long to write, so they get more time and a second row. So does one leftover sung at once with the phrase before it.
   const room = (a, b, most) => [...a, ...b].reduce((x, c) => x + (latin(c[0]) ? 0.55 : 1), 0) <= most && a.length + b.length + [...a, ...b].filter(c => c[3]).length < MOST;
   return out.reduce((a, p) => {
-    const b = a.at(-1), soon = b && p[0][1] - b[0][1];
-    if (b && ((soon < 0.6 && room(b, p, WIDE)) || (p.length === 1 && p[0][1] - b.at(-1)[1] < 0.5 && room(b, p, LONG + 3)))) b.push(...p); else a.push(p);
+    const b = a.at(-1), soon = b && p[0][1] - b[0][1], english = b && [...b, ...p].some(c => latin(c[0]));
+    if (b && ((english ? soon < 0.6 && room(b, p, WIDE) : soon < 0.4 && room(b, p, LONG + 3)) || (p.length === 1 && p[0][1] - b.at(-1)[1] < 0.5 && room(b, p, LONG + 3)))) b.push(...p); else a.push(p);
     return a;
   }, []);
 }

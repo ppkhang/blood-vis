@@ -93,17 +93,41 @@ export function written(lines) {
   return lines.map((_, line) => ({ line, guess: true, chars: L.filter(l => l.line === line).map(l => [l.c, l.est, 1, l.cut, l.size]) })).filter(l => l.chars.length);
 }
 /**
+ * How many seconds later than the lyrics' own times this recording is, from the first few words on: slides all lyrics along what was heard
+ * and takes the place where most of it fits, rare characters counting more. `sure` when that place cannot be chance: over eight songs, lyrics
+ * of another song reached 17 points while little was heard, and later at most 0.13 of all points there were. The right ones had 23 and 0.24.
+ * shortcut: one shift for the whole song, up to a minute. A video that leaves out a verse needs one for each part.
+ */
+export function slide(lines, heard) {
+  const FAR = 60, STEP = 0.2, NEAR = 0.6, times = new Map(), all = lay(lines).filter(l => l.est !== null), points = new Float64Array(2 * FAR / STEP + 1);
+  for (const l of all) times.set(l.n, [...(times.get(l.n) ?? []), l.est]);
+  let most = 0;
+  for (const [c, t] of heard) {
+    const n = plain(c), at = times.get(n);
+    if (!n) continue;
+    if (!at) { most++; continue; }
+    const rare = Math.log(all.length / at.length), mine = new Map();
+    most += rare;
+    for (const e of at) for (let k = Math.max(0, Math.ceil((t - e - NEAR + FAR) / STEP)); k < points.length && k * STEP - FAR <= t - e + NEAR; k++) mine.set(k, Math.max(mine.get(k) ?? 0, rare * (1 - Math.abs(k * STEP - FAR - t + e) / NEAR)));
+    for (const [k, v] of mine) points[k] += v;
+  }
+  // A chorus fits every time it comes, so the smaller shift has a small lead.
+  points.forEach((v, k) => { points[k] = v / (1 + Math.abs(k * STEP - FAR) / 120); });
+  const top = points.indexOf(Math.max(...points)), next = Math.max(...points.filter((_, k) => Math.abs(k - top) * STEP > 1.5));
+  return { shift: top * STEP - FAR, points: points[top], sure: points[top] >= 20 && points[top] > next * 1.15 && points[top] > most * 0.23 };
+}
+/**
  * Lays the lyrics over what was heard ([character, second, how sure]). Returns { score, shift, lines }: how much of what was heard
  * is in the lyrics, 0 to 1, how many seconds later this file is than the lyrics' own times, and for each line its characters as [character, second, 1, what stands before it: 0 nothing, 1 a break, 2 a space between English words].
- * `done`: all of the file was heard. `front`: everything up to some point was, and nothing after it.
+ * `given`: the shift, if that is known already. `done`: all of the file was heard. `front`: everything up to some point was, and nothing after it.
  */
-export function align(lines, heard, done, front = done) {
+export function align(lines, heard, done, front = done, given = null) {
   const none = { score: 0, shift: null, lines: [] }, L = lay(lines), H = heard.map(([c, t]) => ({ n: plain(c), t })).filter(h => h.n);
   const n = L.length, m = H.length;
-  if (m < 12 || n < 12) return none;
+  if (n < 12 || (m < 12 && given === null)) return none;
   // This recording may start earlier or later than the one the lyrics were timed for: the shift most three-letter pieces agree on.
-  let shift = null;
-  if (L[0].est !== null) {
+  let shift = given;
+  if (shift === null && L[0].est !== null) {
     const where = new Map(), piece = (a, i) => a[i].n + a[i + 1].n + a[i + 2].n, gaps = [], bins = new Map();
     for (let i = 0; i + 2 < n; i++) where.set(piece(L, i), [...(where.get(piece(L, i)) ?? []), i]);
     for (let j = 0; j + 2 < m; j++) for (const i of where.get(piece(H, j)) ?? []) gaps.push(H[j].t - L[i].est);
@@ -154,9 +178,9 @@ export function align(lines, heard, done, front = done) {
     });
     else {
       // Nothing heard of this line: loud parts drown the singer. Its own time will do if the lines around it agree on the shift.
-      const a = out.slice(0, k).findLast(x => x.shift !== null)?.shift, b = out.slice(k + 1).find(x => x.shift !== null)?.shift, s = a === undefined ? b : b === undefined ? a : Math.abs(a - b) < 1.5 ? (a + b) / 2 : undefined;
+      const a = out.slice(0, k).findLast(x => x.shift !== null)?.shift, b = out.slice(k + 1).find(x => x.shift !== null)?.shift, s = a === undefined ? b : b === undefined ? a : Math.abs(a - b) < 1.5 ? (a + b) / 2 : undefined, by = s ?? given ?? undefined;
       l.guess = true;
-      l.chars.forEach(c => { c.t = s === undefined || c.est === null ? undefined : c.est + s; });
+      l.chars.forEach(c => { c.t = by === undefined || c.est === null ? undefined : c.est + by; });
     }
   });
   // Lyrics without times: lines nothing was heard of share the time between their neighbours, if that is about how fast people sing.

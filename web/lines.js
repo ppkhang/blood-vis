@@ -166,6 +166,9 @@ export function align(lines, heard, done, front = done, given = null) {
     // Two or three letters may match by chance. Where the lyrics have times, those are the better guess then.
     if (known.length < enough(l.chars.length)) for (const c of known.splice(0)) c.t = undefined;
     l.shift = known.length ? median(known.map(c => c.t - c.est)) : null;
+    // How late the line began. The end of a line is often sung slower than its times say, which would make the next one late.
+    const begun = l.chars.slice(0, 3).filter(c => known.includes(c)).map(c => c.t - c.est);
+    l.begin = begun.length ? median(begun) : null;
   }
   out.forEach((l, k) => {
     const known = l.chars.map((c, i) => c.t === undefined ? -1 : i).filter(i => i >= 0);
@@ -178,7 +181,9 @@ export function align(lines, heard, done, front = done, given = null) {
     });
     else {
       // Nothing heard of this line: loud parts drown the singer. Its own time will do if the lines around it agree on the shift.
-      const a = out.slice(0, k).findLast(x => x.shift !== null)?.shift, b = out.slice(k + 1).find(x => x.shift !== null)?.shift, s = a === undefined ? b : b === undefined ? a : Math.abs(a - b) < 1.5 ? (a + b) / 2 : undefined, by = s ?? given ?? undefined;
+      const a = out.slice(0, k).findLast(x => x.shift !== null)?.shift, b = out.slice(k + 1).find(x => x.shift !== null)?.shift, last = given === null || b !== undefined ? [] : out.slice(0, k).filter(x => x.begin !== null).slice(-5).map(x => x.begin),
+        // Listening along, this line is still to come: the last few together, as one of them may be misheard.
+        s = last.length > 2 ? median(last) : a === undefined ? b : b === undefined ? a : Math.abs(a - b) < 1.5 ? (a + b) / 2 : undefined, by = s ?? given ?? undefined;
       l.guess = true;
       l.chars.forEach(c => { c.t = by === undefined || c.est === null ? undefined : c.est + by; });
     }

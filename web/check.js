@@ -255,6 +255,10 @@ export async function lyrics() {
   const own = [[10, 'さかなとねこが'], [14, 'まどをあけたら'], [18, 'よるのうみへ'], [22, 'ふねをだすよ']].map(([at, text]) => ({ at, text })), begun = [...as('さかなとねこが', 0.9, 16), ...as('まどをあけ', 0.9, 20)];
   const moved = slide(own, begun), placed = align(own, begun, false, false, moved.shift).lines;
   tests.slide = moved.sure && Math.abs(moved.shift - 6) < 0.5 && Math.abs(placed[3].chars[0][1] - 28) < 0.6;
+  // The last line heard is a second late. The one to come must not follow it.
+  const five = [10, 14, 18, 22, 26].map((at, k) => ({ at, text: ['さかなとねこが', 'まどをあけたら', 'よるのうみへ', 'ふねをだすよ', 'ほしをひろう'][k] }));
+  const told = align(five, [...as('さかなとねこが', 0.9, 16), ...as('まどをあけたら', 0.9, 20), ...as('よるのうみへ', 0.9, 24), ...as('ふねをだすよ', 0.9, 29)], false, false, 6).lines;
+  tests.slideOne = Math.abs(told[4].chars[0][1] - 32) < 0.2;
   tests.slideNot = !slide(own, as('ぼくらはきょうもてくてくあるいた', 0.9, 16)).sure && !slide(own, as('さか', 0.9, 16)).sure && !slide(own, []).sure;
   tests.version = titles('【MV】Some Song Acoustic Ver. _ Singer.mp3').includes('Some Song');
   tests.otherSong = other.score < 0.1;

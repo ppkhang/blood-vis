@@ -1,14 +1,15 @@
 // The song picks the form (Blood), the beat cuts between layouts (here).
 import { analyser, lyrics } from './sound.js';
 import * as words from './words.js';
+import { newBand, listen, seat, move } from './band.js';
 
 const KICK = 0, SNARE = 1, HAT = 2, DROP = 5, BANDS = 1168, HITS = 1312, FULL = 36, BUSY = 37, BRIGHT = 38, BASS = 39, FORM = 44;
-const NOTE = 48, PITCH = 49, CHORD = 50, BUILD = 51, GAP = 52, BPM = 53, BEAT = 54, HUSH = 56, POWER = 43, TIER = 13, LEVEL = 3, LEAD = 17, BENT = 18, HOLDS = 19, RICH = 20, RIFF = 21, PHASE = 55;
-const STATE = 2352, BINS = 1024, FLOATS = 258048, VERTS = FLOATS / 4, MAX = 12;
+const NOTE = 48, PITCH = 49, CHORD = 50, BUILD = 51, GAP = 52, BPM = 53, BEAT = 54, HUSH = 56, POWER = 43, TIER = 13, LEVEL = 3, LEAD = 17, BENT = 18, HOLDS = 19, VOICE = 25, SHIFT = 26, STRAIN = 27, PHRASE = 10, MOVED = 11, STROKE = 12, WEIGHT = 32, SCENE = 34, BREAK = 33, RIFF = 21, PHASE = 55;
+const STATE = 2364, BINS = 1024, FLOATS = 258048, VERTS = FLOATS / 4, MAX = 12;
 const LIGHT = 0, FLOWER = 1, MACHINE = 2, BLADE = 3, CITY = 4, TUNNEL = 5, WAVE = 6, RIBBON = 7;
 const $ = id => document.getElementById(id), canvas = $('c'), calm = $('calm');
 calm.checked = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const rnd = Math.random, pick = a => a[Math.floor(rnd() * a.length)], span = (a, b) => a + rnd() * (b - a);
+const rnd = Math.random, pick = a => a[Math.floor(rnd() * a.length)];
 
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
 const fail = m => { $('note').textContent = m; throw new Error(m); };
@@ -24,15 +25,26 @@ const INKS = [
   ['c8ff00 000000 0a14ff ffffff', 'ff5a00 000000 f4f4f4 00e5ff', '0a14ff d8ff3a f2f2f2 000000', '6a00ff f4f4f4 00ffb2 000000', '00d26a 000000 ffffff ff2fd0'],
   ['0000ff ffffff ff0a1e a8ff00', 'ff0f5f f4f4f4 000000 5dffb0', '050507 ff0a1e ffffff c8ff00', 'ff0a1e ffffff 000000 ffe600'],
 ].map(set => set.map(hex));
-// What each step may use. Louder is always bigger, faster, busier and more broken.
+// One job each, always the same, so the eye can learn it.
+// The singer decides when things change:
+//   a new line: next layout and camera   up or down in their range: new colours   back after a rest: new form
+//   the form also leans a little with height, slides, held notes and strain. With nobody singing, bars and chords take over.
+// Drums and guitars are the force:
+//   kick: squashes, punches at you       snare: whips sideways, one clean slice      each pitch range: its own strips jump
+//   a big drum, or a stroke of heavy picking: slams the form flat and wide        fast fill: the picture sticks
+//   the kick leaves: bare page           it comes back or doubles up: new form    a fill lands: next page
+//   build-up: it closes in               drop: loud music shatters                louder or quieter part: new form
+// The windows are the band (band.js): each follows one part and moves its own way.
+// Louder is closer, faster and packed with more windows, and the two loudest steps stack two glitches. `prints`: how the form
+// is drawn, then how the windows draw it, in turn; one set per song and step. `plans` are layouts, run in order.
 const STEPS = [
-  { name: 'STILL', bodies: [LIGHT], prints: [6], plans: ['full'], far: 3.6, beats: 16, pages: 9, punch: 0, force: 0, reach: 0.6, spin: 0.2, rest: 0.3, rush: 0 },
-  { name: 'CALM', bodies: [FLOWER, RIBBON], prints: [2, 3, 8], plans: ['full', 'circle'], far: 3.7, beats: 16, pages: 2, punch: 0.03, force: 0, reach: 0.5, spin: 0.3, rest: 0.35, rush: 0.8 },
-  { name: 'LIVE', bodies: [MACHINE, CITY, RIBBON], prints: [0, 3, 5], plans: ['lens', 'half', 'diamond', 'full'], far: 3.2, beats: 8, pages: 2, punch: 0.08, force: 0.4, reach: 0.8, spin: 0.3, rest: 0.4, rush: 2.5 },
-  { name: 'HARD', bodies: [CITY, WAVE, TUNNEL, MACHINE], prints: [0, 1, 4, 5, 8], plans: ['strips', 'rows', 'thirds', 'slant', 'circle', 'diamond'], far: 2.6, beats: 4, pages: 3, punch: 0.15, force: 0.8, reach: 1, spin: 0.4, rest: 0.45, rush: 4 },
-  { name: 'MAX', bodies: [BLADE, TUNNEL, WAVE], prints: [0, 1, 4, 5, 7, 9], plans: ['windows', 'copies', 'strips', 'thirds', 'rows', 'slant'], far: 1.9, beats: 2, pages: 4, punch: 0.26, force: 1.3, reach: 1.5, spin: 0.5, rest: 0.5, rush: 6.5 },
+  { name: 'STILL', bodies: [LIGHT], prints: [[6, 6]], plans: ['full'], far: 3.6, beats: 16, pages: 9, punch: 0, force: 0, reach: 0.6, spin: 0.2, rest: 0.3, rush: 0 },
+  { name: 'CALM', bodies: [FLOWER, RIBBON], prints: [[2, 3], [8, 3]], plans: ['full', 'circle'], far: 3.7, beats: 16, pages: 4, punch: 0.03, force: 0, reach: 0.5, spin: 0.3, rest: 0.35, rush: 0.8 },
+  { name: 'LIVE', bodies: [MACHINE, CITY, RIBBON], prints: [[0, 3, 5], [0, 5, 4]], plans: ['half', 'lens', 'full', 'strips', 'slant'], far: 3, beats: 16, pages: 4, punch: 0.1, force: 0.5, reach: 0.7, spin: 0.3, rest: 0.22, rush: 1.5 },
+  { name: 'HARD', bodies: [CITY, WAVE, TUNNEL, MACHINE], prints: [[0, 5, 4], [4, 0, 5], [0, 8, 1]], plans: ['strips', 'diamond', 'thirds', 'slant', 'rows'], far: 2.5, beats: 8, pages: 5, punch: 0.15, force: 1, reach: 0.8, spin: 0.4, rest: 0.32, rush: 5 },
+  { name: 'MAX', bodies: [BLADE, TUNNEL, WAVE], prints: [[0, 5, 9, 4], [0, 9, 8, 1], [0, 4, 5, 9]], plans: ['windows', 'strips', 'copies', 'thirds', 'rows', 'slant'], far: 1.95, beats: 8, pages: 6, punch: 0.15, force: 1.4, reach: 0.8, spin: 0.5, rest: 0.34, rush: 6.5 },
 ];
-const NAMES = ['LIGHT', 'FLOWER', 'MACHINE', 'BLADE', 'CITY', 'TUNNEL', 'WAVE', 'RIBBON'], SIGNS = ['光', '花', '回', '刃', '山', '穴', '波', '糸'];
+const NAMES = ['LIGHT', 'FLOWER', 'MACHINE', 'BLADE', 'CITY', 'TUNNEL', 'WAVE', 'RIBBON'];
 
 function program(vs, fs) {
   const p = gl.createProgram();
@@ -50,11 +62,21 @@ function program(vs, fs) {
 }
 // Draws the form as data, not colour: red light, green lines, blue gradient, alpha where it is.
 const solid = program(`
-  layout(location = 0) in vec4 pos; uniform mat4 cam; uniform float hits[10]; flat out float hot;
+  layout(location = 0) in vec4 pos; uniform mat4 cam; uniform float hits[10]; uniform vec4 voice; uniform int inside; flat out float hot;
   out vec3 at; out vec2 cell; flat out float tag;
   void main() {
-    gl_Position = cam * vec4(pos.xyz, 1);
-    at = pos.xyz; tag = pos.w; hot = hits[int(tag) * 10 / 56];
+    // The singer bends whatever body is on show. x: high stretches it tall, low presses it flat. y: twist. z: open. w: jagged.
+    vec3 p = pos.xyz;
+    float a = voice.y * (inside == 1 ? p.z * .35 : p.y);
+    mat2 r = mat2(cos(a), sin(a), -sin(a), cos(a));
+    if (inside == 1) p.xy = r * p.xy * (1. - .22 * voice.x + .15 * voice.z);
+    else {
+      p.xz = r * p.xz * (1. - .25 * voice.x);
+      p.y *= 1. + .55 * voice.x;
+      p *= 1. + .25 * voice.z + voice.w * (fract(pos.w) - .4) * .6;
+    }
+    gl_Position = cam * vec4(p, 1);
+    at = p; tag = pos.w; hot = hits[int(tag) * 10 / 56];
     int k = gl_VertexID % 6;
     cell = vec2(k == 2 || k == 3 || k == 5, k == 1 || k == 4 || k == 5);
   }`, `
@@ -63,8 +85,8 @@ const solid = program(`
     vec3 n = normalize(cross(dFdx(at), dFdy(at)));
     float l = abs(dot(n, normalize(vec3(.5, .8, .35)))) * .75 + pow(abs(dot(n, normalize(eye - at))), 4.) * .25;
     vec2 e = min(cell, 1. - cell) / fwidth(cell);
-    // Strips that were just hit light up fully.
-    o = vec4(max(l + (fract(tag) - .5) * .12, hot), 1. - smoothstep(.6, 1.4, min(e.x, e.y)), fract(length(at) * .28 + tag * .013), 1);
+    // Strips that were just hit light up.
+    o = vec4(max(l + (fract(tag) - .5) * .12, hot * .6), 1. - smoothstep(.6, 1.4, min(e.x, e.y)), fract(length(at) * .28 + tag * .013), 1);
   }`);
 // The strokes of the lyrics, one box each. Red says which side of the box: front, side, top.
 const stroke = program(`
@@ -87,7 +109,7 @@ const FULLSCREEN = `out vec2 uv; void main() { uv = vec2(gl_VertexID & 1, gl_Ver
 const page = program(FULLSCREEN, `
   in vec2 uv; out vec4 o;
   uniform sampler2D form, before; uniform vec2 res; uniform vec3 ink[4]; uniform vec4 box[${MAX}], look[${MAX}]; uniform float kind[${MAX}], shift[${MAX}];
-  uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform vec2 lead[64]; uniform float strings; uniform sampler2D words; uniform ivec3 wordInk; uniform float wordOn, wordClear;
+  uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform sampler2D words; uniform ivec3 wordInk; uniform float wordOn, wordClear;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   vec4 get(vec2 q) { return texture(form, vec2(q.x * res.y / res.x, q.y) + .5); }
   vec3 tones(vec4 f, int k) {
@@ -128,7 +150,7 @@ const page = program(FULLSCREEN, `
   }
   // Every glitch moves whole pieces in one jump, and s picks which pieces.
   vec2 bend(vec2 q, int m, float s) {
-    if (m == 1) { float n = floor(q.y * 7. + 3.5); if (hash(vec2(n, s)) < .25 + .3 * force) q.x += (floor(hash(vec2(s, n)) * 4.) - 1.5) * .16 * force; } // slabs sideways
+    if (m == 1 && abs(q.y - (mod(s, 3.) - 1.) * .27) < .12) q.x += (mod(s, 2.) * 2. - 1.) * .16 * force; // one slab sideways: s says which of three, and which way
     if (m == 2) { float n = floor(q.x * 9.); if (hash(vec2(n, s)) < .25 + .3 * force) q.y += (floor(hash(vec2(s, n)) * 4.) - 1.5) * .16 * force; } // columns up and down
     if (m == 3) { vec2 n = floor(q * vec2(5, 4)); if (hash(n + s) < .45) q += (floor(vec2(hash(n + s + 3.), hash(n + s + 7.)) * 3.) - 1.) * .24; } // blocks swapped
     if (m == 4) { if (hash(vec2(s, 2)) < .5) q.x = -abs(q.x); else q.y = abs(q.y); } // mirror
@@ -165,15 +187,6 @@ const page = program(FULLSCREEN, `
         c = i > 0 && in_ > -.004 ? ink[(int(shift[i]) + 1) % 4] : paint(l, int(kind[i]), (int(shift[i]) + bump) % 4);
       }
     }
-    // The lead line: pitch is height, clearness is thickness, newest at the right. A riff makes it three strings.
-    float at = clamp((q.x * res.y / res.x + .5) * 64., 0., 62.99); int n = int(at);
-    vec2 a = lead[n], b = lead[n + 1];
-    if (a.y > 0. && b.y > 0.) {
-      float away = 9.;
-      for (float k = -1.; k < 1.5; k++) if (k == 0. || strings > .5) { float y = q.y - k * .05, lo = min(a.x, b.x), hi = max(a.x, b.x); away = min(away, max(lo - y, y - hi)); }
-      float w = .002 + .007 * min(b.y, 1.4);
-      if (away < w) c = ink[3]; else if (away < w + .005) c = ink[0];
-    }
     // Lyrics stand in front of everything, but the same glitches tear them, except while they should be read. A thick edge keeps them readable on anything.
     if (wordOn > .5) {
       vec2 z = wordClear > .5 ? whole : q, at = vec2(z.x * res.y / res.x, z.y) + .5; vec4 w = texture(words, at); float edge = 0.;
@@ -195,7 +208,7 @@ const show = program(FULLSCREEN, `
 
 const texture = (w, h, format = gl.RGBA8) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR); return t; };
 const target = t => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return f; };
-const type = document.createElement('canvas'), g = type.getContext('2d'), tiny = document.createElement('canvas'), tg = tiny.getContext('2d', { willReadFrequently: true });
+const type = document.createElement('canvas'), g = type.getContext('2d');
 let W, H, made = [], smooth, formTex, formTo, wordTex, wordTo, pages, pageTo, typeTex;
 function resize() {
   const d = Math.min(1.5, devicePixelRatio);
@@ -229,18 +242,15 @@ function camera(eye, roll, zoom) {
   return [x[0] * a, y[0] * f, z[0] * p, -z[0], x[1] * a, y[1] * f, z[1] * p, -z[1], x[2] * a, y[2] * f, z[2] * p, -z[2], t[0] * a, t[1] * f, t[2] * p + q, -t[2]];
 }
 
-let blood, state, spec, fine, formAt, asksAt, buffer, strokeBuffer;
+let blood, state, spec, fine, side2, formAt, asksAt, buffer, strokeBuffer;
 let now = 0, cutAt = -9, inksAt = -9, dropAt = -9, tier = 0, inks = INKS[0][0], boxes = [], letterAt = -1;
-let burst = 0, turnTo = 0, frozenTill = -9, splitTill = -9, kickAt = -9, signTill = 4, seed = 0, hushed = 0, cam, eye, yaw = 0.5, high = 0.4, dist = 4, roll = 0, variant = 1, flip = 0, beats = 0;
+let burst = 0, turnTo = 0, frozenTill = -9, splitTill = -9, kickAt = -9, seed = 0, hushed = 0, cam, eye, yaw = 0.5, high = 0.4, dist = 4, roll = 0, variant = 1, flip = 0, beats = 0;
 // The body on show, how much of each there is, and when it last changed. `plan` is the layout.
-let shape = LIGHT, much = [1, 0, 0, 0, 0, 0, 0, 0], plan = '', pageNo = 0, cutBeat = 0, hitAt = new Array(10).fill(-9), taps = [];
+let scrambleAt = -9, bump = 0, whip = 0, thudAt = -9, slamAt = -9, sungAt = -99, drumAt = -9, sing = 0, held = 0, heavy = 0, chop = 0, twist = 0, shots = 0, tierAt = 0, snares = 0, stuckAt = -9, shape = LIGHT, much = [1, 0, 0, 0, 0, 0, 0, 0], plan = '', pageNo = 0, cutBeat = 0, hitAt = new Array(10).fill(-9), taps = [];
 // Two glitches can be on at once.
 let glitches = [{ mode: 0, till: -9, seed: 0 }, { mode: 0, till: -9, seed: 0 }];
 // What each step looks like in this song. Kept, so a chorus comes back looking like the chorus.
-let looks = [], silent = 0;
-// The last two seconds of the lead line: height and strength, 64 of each in turn.
-const trace = new Float32Array(128);
-let lineAt = 0, riffAt = -9;
+let looks = [], silent = 0, played = 0;
 // Speed. A hit throws everything into motion in one frame, then it brakes hard and glides, never quite stopping.
 // `flow` is the clock all movement runs on, `rush` how fast it still runs from the last hit, `way` which way the camera turns.
 let flow = 0, rush = 0, way = 1, turn = 0, snap = 0, snapZoom = 0, snapRoll = 0;
@@ -248,9 +258,12 @@ const struck = new Array(10).fill(0);
 // When each thing last happened, for the row of lamps in the lettering.
 const lamps = { KICK: -9, SNARE: -9, HAT: -9, RIFF: -9, NOTE: -9, CHORD: -9, BEAT: -9, BAR: -9, BUILD: -9, GAP: -9, DROP: -9 };
 
-/** Swaps the colours, at most about twice a second: fast full-screen flashes can trigger seizures. */
+/** Who plays right now, and which window follows whom. */
+export const band = newBand();
+
+/** Swaps the colours, at most every two seconds: fast full-screen flashes can trigger seizures. */
 function recolour() {
-  if (now - inksAt < (calm.checked ? 4 : 0.5)) return;
+  if (now - inksAt < (calm.checked ? 4 : 2)) return;
   const { set } = looks[tier];
   inks = set[(set.indexOf(inks) + 1) % set.length];
   inksAt = now;
@@ -260,72 +273,68 @@ function recolour() {
 const box = (x, y, w, h, kind, shift = 0, zoom = 0, cut = 0) => ({ at: [x, y, w, h], look: zoom ? [zoom, 0, 0, cut] : [1, x, y, cut], kind, shift, off: [0, 0], from: 0 });
 const LAYOUTS = {
   full: () => [],
-  lens: (a, o) => [box(span(-0.12, 0.12), 0, 0.3, 0.3, o(), 1)],
-  strips: (a, o) => [0, 2, 4].map(i => box((i + 0.5) / 5 * a - a / 2, 0, a / 10, 0.51, o(), 1)),
-  rows: (a, o) => [-0.34, 0, 0.34].map((y, i) => box(0, y, a / 2 + 0.01, 0.07, o(), 1 + i % 2)),
-  thirds: (a, o) => [-1, 0, 1].map(i => box(i * a / 3, 0, a / 6 + 0.001, 0.51, o(), i ? 0 : 1, 1.3)),
+  lens: (a, o) => [box(0, 0, 0.3, 0.3, o(), 1)],
   circle: (a, o) => [box(0, 0, 0.36, 0.36, o(), 1, 0, 1), box(0, 0, 0.17, 0.17, o(), 2, 0, 1)],
   slant: (a, o) => [box(-a * 0.22, 0, 0.16, 0.51, o(), 1, 0, 2), box(a * 0.2, 0, 0.26, 0.51, o(), 2, 0, 2)],
   diamond: (a, o) => [box(0, 0, 0.52, 0, o(), 1, 0, 3)],
-  windows: (a, o) => Array.from({ length: 7 }, (_, i) => box(span(-0.42, 0.42) * a, span(-0.36, 0.36), span(0.07, 0.2), span(0.05, 0.15), o(), i % 4, i % 2 ? span(0.8, 2.4) : 0)),
-  copies: (a, o) => { const k = o(); return Array.from({ length: 6 }, (_, i) => box(-0.36 * a + i * 0.13 * a, 0.3 - i * 0.12, 0.2, 0.14, k, 1 + i % 2, 1.8)); },
+  strips: (a, o) => [0, 2, 4].map(i => box((i + 0.5) / 5 * a - a / 2, 0, a / 10, 0.51, o(), 1 + i / 2 % 2)),
+  rows: (a, o) => [-0.34, 0, 0.34].map((y, i) => box(0, y, a / 2 + 0.01, 0.07, o(), 1 + i % 2)),
+  thirds: (a, o) => [-1, 0, 1].map(i => box(i * a / 3, 0, a / 6 + 0.001, 0.51, o(), i + 1, 1.3)),
+  windows: (a, o) => [[-0.33, 0.24, 0.2, 0.15, 0], [0.3, -0.22, 0.24, 0.17, 1.7], [0.34, 0.27, 0.15, 0.12, 0], [-0.28, -0.25, 0.17, 0.13, 2.2], [0.02, 0.33, 0.11, 0.09, 1.2], [0.02, -0.36, 0.13, 0.08, 0]].map(([x, y, w, h, zoom], i) => box(x * a * way, y, w, h, o(), 1 + i % 3, zoom)),
+  copies: (a, o) => { const k = o(); return Array.from({ length: 6 }, (_, i) => box((-0.36 + i * 0.144) * a * way, 0.3 - i * 0.12, 0.2, 0.14, k, 1 + i % 2, 1.8)); },
   half: (a, o) => [box(a / 4, 0, a / 4 + 0.01, 0.51, o(), 1)],
 };
-/** A hard cut: new camera and a new layout, never the same layout twice running. */
+/** A hard cut: the next layout and the next of four camera places. */
 function cut(big) {
   cutAt = now;
-  const a = W / H;
-  yaw += span(1, 5);
-  high = [span(-0.4, 0.8), span(0.45, 1.25), span(-0.4, 0.8), span(-0.4, 0.8), span(0.35, 0.95), span(-0.08, 0.08), span(0.25, 0.75), span(-0.4, 0.8)][shape];
-  roll = span(-0.4, 0.4);
-  dist = shape === TUNNEL ? 3 : STEPS[tier].far * (big ? 0.8 : span(0.95, 1.05)) * (shape === CITY ? 1.3 : 1);
-  const { prints, plans } = STEPS[tier], ground = pick(prints), others = prints.length > 1 ? prints.filter(p => p !== ground) : prints;
-  const names = big ? ['full'] : plans;
-  plan = pick(names.length > 1 ? names.filter(n => n !== plan) : names);
-  boxes = [box(0, 0, a / 2 + 0.01, 0.51, ground), ...LAYOUTS[plan](a, () => pick(others))];
-  // Windows fly in one after another, along one axis each, and brake into place.
+  shots++;
+  const a = W / H, [low, top] = [[-0.4, 0.8], [0.45, 1.25], [-0.4, 0.8], [-0.4, 0.8], [0.35, 0.95], [-0.08, 0.08], [0.25, 0.75], [-0.4, 0.8]][shape], lean = shots % 2 ? 1 : -1;
+  yaw += 1.3;
+  way = lean;
+  high = low + (top - low) * [0.55, 0.9, 0.2, 0.7][shots % 4];
+  roll = lean * 0.05 * tier;
+  dist = shape === TUNNEL ? 3 : STEPS[tier].far * (big ? 0.9 : 1) * (shape === CITY ? 1.7 : shape === MACHINE && tier > 2 ? 1.25 : shape === WAVE ? 1.3 : shape === BLADE ? 1.2 : 1);
+  const [ground, ...inside] = looks[tier]?.prints ?? STEPS[tier].prints[0], plans = STEPS[tier].plans;
+  let turnOf = shots;
+  plan = plans[shots % plans.length];
+  boxes = [box(0, 0, a / 2 + 0.01, 0.51, ground), ...LAYOUTS[plan](a, () => inside[turnOf++ % inside.length])];
+  const seats = seat(band, boxes.slice(1).map(b => b.at[2] * (b.at[3] || b.at[2])));
+  boxes.forEach((b, i) => { b.part = seats[i - 1]; });
+  // Windows fly in one after another, from alternate sides, and brake into place.
   boxes.forEach((b, i) => {
     if (!i || tier < 2 || calm.checked) return;
-    b.off[i % 2] = (rnd() < 0.5 ? -1 : 1) * (0.2 + tier * 0.15);
+    b.off[0] = (i % 2 ? -1 : 1) * (0.2 + tier * 0.15);
     b.from = now + i * 0.03;
   });
   snap = 1;
-  snapZoom = (rnd() < 0.5 ? -1 : 1) * tier * 0.07;
-  snapRoll = span(-0.18, 0.18) * tier;
+  snapZoom = tier * 0.07;
+  snapRoll = lean * 0.1 * tier;
   letterAt = -1;
 }
-/** Moves on to this step's next body. The first time a step is reached, the sound decides its order and two palettes. */
-function reshape(s) {
+/** Takes this step's body, or moves on to its `next` one. Coming back to a step brings back its form. The first time a step is reached, the sound decides its order and two palettes. */
+function reshape(s, next) {
   if (!looks[tier]) {
     const fit = { [MACHINE]: 1.1 - s[FULL], [BLADE]: 2, [CITY]: 0.4 + s[BASS] * 1.2, [TUNNEL]: 0.4 + s[BUSY], [WAVE]: 0.4 + s[BRIGHT], [RIBBON]: 1 - s[BUSY] * 0.6, [FLOWER]: 2, [LIGHT]: 1 };
     const order = STEPS[tier].bodies.map(k => [k, fit[k] + rnd() * 0.3]).sort((a, b) => b[1] - a[1]).map(p => p[0]);
-    looks[tier] = { order: order.slice(0, 3), set: [...INKS[tier]].sort(() => rnd() - 0.5).slice(0, 2), next: 0 };
+    looks[tier] = { order: order.slice(0, 3), set: [...INKS[tier]].sort(() => rnd() - 0.5).slice(0, 2), prints: pick(STEPS[tier].prints), next: 0 };
   }
   const look = looks[tier];
-  shape = look.order[look.next++ % look.order.length];
+  if (next) look.next++;
+  shape = look.order[look.next % look.order.length];
   pageNo = 0;
+  variant++;
 }
 /** Switches a glitch on for `long` seconds. */
-const glitch = (slot, mode, long) => { glitches[slot] = { mode, till: now + long, seed: Math.floor(rnd() * 97) }; };
+const glitch = (slot, mode, long, seed = 0) => { glitches[slot] = { mode, till: now + long, seed }; };
 
 /** Tiny technical lettering. The numbers are real: what Blood hears, and which form that makes. */
 function lettering(s) {
-  const big = now - dropAt < 1, u = H / 720, line = (x, y, w, h) => g.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+  const u = H / 720, line = (x, y, w, h) => g.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
   g.clearRect(0, 0, W, H);
   g.fillStyle = '#000';
-  // The sign shows when the form has just become something else, and on a drop.
-  if (now < signTill && !$('words').checked) {
-    // Drawn very small, then blown up without smoothing, for the pixel look.
-    tiny.width = tiny.height = 22;
-    tg.font = '900 20px "Yu Gothic UI", "Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP", sans-serif';
-    tg.textBaseline = 'top';
-    tg.fillText(SIGNS[shape], 1, 0);
-    const size = Math.round((big ? 0.62 : 0.36) * H / 22), d = tg.getImageData(0, 0, 22, 22).data;
-    for (let i = 0; i < 484; i++) if (d[i * 4 + 3] > 110) g.fillRect(Math.round(0.06 * W) + (i % 22) * size, Math.round(0.2 * H) + Math.floor(i / 22) * size, size, size);
-  }
   g.font = `600 ${Math.round(11 * u)}px ui-monospace, Consolas, monospace`;
   g.textBaseline = 'top';
-  const rows = [['NOISE', s[FULL]], ['HITS', s[BUSY]], ['TREBLE', s[BRIGHT]], ['BASS', s[BASS]], ['LEAD', s[LEAD]]];
+  const rows = [['NOISE', s[FULL]], ['HITS', s[BUSY]], ['TREBLE', s[BRIGHT]], ['BASS', s[BASS]], ['VOICE', s[VOICE]]];
   rows.forEach(([n, v], i) => {
     const x = 22 * u, y = (44 + i * 15) * u;
     g.fillText(`${n.padEnd(8)}${v.toFixed(2)}`, x, y);
@@ -374,104 +383,137 @@ export function step(dt, ear) {
   ear?.getByteFrequencyData(new Uint8Array(blood.memory.buffer, spec, BINS));
   blood.vis_hear(state, STATE, spec, BINS, dt);
   ear?.fine.getByteFrequencyData(new Uint8Array(blood.memory.buffer, fine, BINS));
-  blood.vis_lead(state, STATE, fine, BINS, dt);
+  ear?.side.getByteFrequencyData(new Uint8Array(blood.memory.buffer, side2, BINS));
+  blood.vis_lead(state, STATE, fine, BINS, side2, BINS, dt);
   const s = new Float32Array(blood.memory.buffer, state, 64).slice();
   const ease = (v, to, rate) => v + (to - v) * Math.min(1, dt * rate);
 
   silent = s[LEVEL] < 0.01 ? silent + dt : 0;
+  // A song that just started always seems to climb, so build-ups only count after a few seconds.
+  played = silent > 2.5 ? 0 : played + dt;
+  const build = s[BUILD] * Math.max(0, Math.min(1, (played - 6) / 3));
   // A long silence means a new song, which gets a new set of looks.
   if (silent > 2.5 && silent - dt <= 2.5) { looks = tier ? [] : [looks[0]]; if (!looks[tier]) reshape(s); }
-  const changed = s[TIER] !== tier, risen = s[TIER] > tier;
-  tier = s[TIER];
+  // Songs wobble between two steps. Only one that lasts is a new section: 3 s, or 1 s for a big jump, or at once on a drop.
+  if (s[TIER] === tier) tierAt = now;
+  const changed = s[TIER] !== tier && (s[DROP] || now - tierAt > 1);
+  if (changed) tier = s[TIER];
   const rule = STEPS[tier], soft = tier < 2;
   if (!looks[tier] && !changed) reshape(s);
   const hits = new Float32Array(blood.memory.buffer, state + HITS * 4, 10);
   // Heavy low parts swing back slowly, light high ones flick.
+  // In the singer's own range a syllable strikes like a drum does, so while they sing only a drum or heavy picking counts there.
+  if (s[KICK] || s[SNARE]) drumAt = now;
+  if (s[VOICE] > 0.5 && now - drumAt > 0.05 && s[BREAK] < 0.5) hits.fill(0, 3, 8);
   hits.forEach((h, i) => { if (h) hitAt[i] = now; struck[i] = h ? rule.reach : struck[i] * Math.exp(-dt * (7 + i * 1.5)); });
-  const push = power => { rush = Math.max(rush, power * rule.rush * (still ? 0.3 : 1)); };
+  // The singer leads. While they sing, the small drums step back a little. A held note winds the form up, and the next one lets it go.
+  const rested = now - sungAt;
+  if (s[VOICE] > 0.3) sungAt = now;
+  sing = ease(sing, s[VOICE], s[VOICE] > sing ? 10 : 2.5);
+  const duck = 1 - sing * 0.3;
+  // Big drums never step back, and big ones let go slower. In heavy picking every guitar stroke lands like one.
+  heavy = Math.max(heavy * Math.exp(-dt * (4 + 6 * (1 - heavy))), s[WEIGHT] > 0.6 && now - slamAt < 0.55 ? 0.5 : s[WEIGHT]);
+  // Two full slams a second at most: more is a flicker, which can trigger seizures.
+  if (s[WEIGHT] > 0.6 && now - slamAt > 0.63) slamAt = now;
+  // Every kick squashes the form, after a stretch if it was expected, and every snare whips it to one side and back. Movement, not light.
+  if (s[KICK]) thudAt = now;
+  bump = Math.max(bump * Math.exp(-dt * 15), now - thudAt < 0.1 ? Math.min(1, s[WEIGHT] * 4) : 0);
+  whip *= Math.exp(-dt * 16);
+  if (s[SNARE]) whip = snares % 2 ? 1 : -1;
+  chop = Math.max(chop * Math.exp(-dt * 9), s[STROKE] && shape !== TUNNEL ? s[BREAK] : 0); // in the tunnel the whole page would pulse, so picking only drives the speed
+  held = s[VOICE] > 0.3 && s[HOLDS] > 0.35 ? Math.min(1, held + dt * 0.6) : ease(held, 0, 9);
+  twist = ease(twist, Math.max(-1, Math.min(1, s[BENT] * 3)) * sing, 9);
+  const push = power => { rush = Math.max(rush, power * rule.rush * duck * (still ? 0.3 : 1)); };
+  // A pick only counts as guitar while no drum could have been mistaken for it.
+  listen(band, { voice: s[VOICE], kick: s[KICK] ? Math.max(0.3, Math.min(1, s[WEIGHT] * 4)) : 0, snare: s[SNARE] ? 1 : 0, hat: s[HAT] ? 1 : 0, guitar: s[STROKE] ? Math.max(0.6, s[BREAK]) : s[RIFF] && now - drumAt > 0.05 ? 0.6 : 0, bass: s[BASS], pitch: s[SHIFT] }, s[BPM] ? s[PHASE] : null, dt);
   const back = hushed && !s[HUSH];
   hushed = s[HUSH];
   if (s[DROP] && !soft) {
-    dropAt = now; burst = 1.6; variant++; seed++;
-    splitTill = now + 0.13; frozenTill = now + 0.3; signTill = now + 1;
-    flip = still ? 0 : 1;
+    // Only loud music shatters, flashes and freezes. A milder one opens up and changes scene.
+    const hard = tier > 2;
+    dropAt = now; burst = [0, 0, 0.35, 1, 1.6][tier]; seed++;
+    if (hard) { splitTill = now + 0.13; frozenTill = now + 0.3; }
+    flip = still || !hard ? 0 : 1;
+    inksAt = -9;
+    reshape(s, true);
+    recolour();
+    cut(hard);
+    push(hard ? 2 : 1);
+    if (!still && hard) glitch(0, 5, 0.25);
+  } else if (changed) {
     inksAt = -9;
     reshape(s);
     recolour();
-    cut(true);
-    push(2);
-    if (!still) glitch(0, 5, 0.25);
-  } else if (changed) {
-    variant++; seed++; burst = risen ? 0.3 + tier * 0.15 : 0; frozenTill = risen && !soft ? now + 0.2 : -9; signTill = now + 1.6; inksAt = -9;
-    reshape(s);
-    recolour();
     cut(false);
+  } else if (s[SCENE] === 2 && now - cutAt > (still ? 3 : 0.5)) {
+    // The kick is back, or has doubled up: a new form, slammed in.
+    reshape(s, true);
+    recolour();
+    cut(tier > 2);
+    push(1.5);
+    if (tier > 2 && !still) burst = 0.35;
+    cutBeat = beats;
   } else if (back) {
     cut(false);
   } else if (s[GAP]) {
     // The music stopped dead: so does the page, down to one bare outline until it comes back.
     boxes = [box(0, 0, W / H / 2 + 0.01, 0.51, tier ? 5 : 6)];
-    signTill = -9;
   } else if (!s[HUSH]) {
-    // The same sound always does the same thing, and `force` makes it bigger as the music gets harder.
-    // Kick: the page punches in, and columns jump. Snare: slabs tear sideways. Hat: windows change ink.
-    const long = 0.05 + tier * 0.025, broken = !still && rule.force > 0;
-    if (s[KICK]) { kickAt = now; way = 1; push(1); if (broken && tier > 2) glitch(1, 2, long * 0.7); }
-    // The kick swings the camera one way and the snare throws it back, windows with it.
-    if (s[SNARE]) { way = -1; push(0.8); if (!still && !soft) boxes.forEach((b, i) => { if (i) b.off[0] += (i % 2 ? 0.1 : -0.1) * rule.force; }); }
-    if (s[SNARE] && broken) { glitch(0, 1, long); if (tier === 4) burst = Math.max(burst, 0.22); }
-    if (s[HAT]) for (const b of boxes.slice(1)) b.shift = b.shift === 1 ? 2 : 1;
-    if (s[HAT] && broken && tier === 4 && now > glitches[1].till) glitch(1, 11, 0.06);
-    // A quiet page holds still, and each note of the tune swaps a few blocks of it for a moment.
-    if (s[NOTE] && tier === 1 && !still) glitch(0, 3, 0.07);
-    // A fast fill: the picture sticks.
+    // As hard as it really landed, so something soft mistaken for a drum hardly shows.
+    if (s[WEIGHT]) push(Math.min(1, s[WEIGHT] * 4));
+    // Loud music stacks two glitches: slot 0 for snare, chord and fill, slot 1 for kick, big hit and the eighth bar.
+    // Never on hats: eight a second is what made this unwatchable.
+    const long = 0.05 + tier * 0.025, broken = !still && rule.force > 0, loud = broken && tier > 2;
+    // A stack at most every 1.2 s, since more than three big flashes a second can trigger seizures. A big drum goes first.
+    const stack = loud && now - scrambleAt > (tier === 4 && shape !== TUNNEL ? 1.2 : 2.2);
+    if (stack && s[WEIGHT] > 0.6) { glitch(1, tier === 4 ? 11 : 2, 0.1); if (tier === 4) burst = Math.max(burst, 0.2); scrambleAt = now; }
+    else if (stack && s[KICK]) { glitch(1, 2, long * 0.7, beats % 7); scrambleAt = now; }
+    if (stack && s[CHORD]) { glitch(0, 9, long); scrambleAt = now; }
+    if (s[SNARE]) { snares++; push(0.8); if (broken) glitch(0, 1, long * 0.8, snares); }
+    if (loud && s[BEAT] && beats % 32 === 31 && s[BPM]) glitch(1, 4, 60 / s[BPM]);
+    if (s[STROKE]) push(s[BREAK]);
+    if (s[MOVED] || (s[CHORD] && rested > 8)) recolour();
+    // A fast fill: the picture sticks. Not again for a while, or fast drumming would keep it stuck.
     if (s[KICK] || s[SNARE]) taps = [...taps.filter(t => now - t < 0.6), now];
-    if (broken && taps.length >= 4) { glitch(0, 7, 0.2); if (tier === 4) glitch(1, 10, 0.2); taps = []; }
-    // Chord: the step's other palette.
-    if (s[CHORD]) { recolour(); if (broken && tier > 2) glitch(0, 9, long); }
-    if (s[BEAT]) { beats++; turnTo += 0.15 + tier * 0.1; }
-    if (s[BEAT] && beats % 4 === 0) { lamps.BAR = now; if (!soft) variant++; }
-    // At full power every eighth bar opens with a mirrored beat.
-    if (s[BEAT] && beats % 32 === 0 && broken && tier === 4) glitch(1, 4, 60 / s[BPM]);
-    // Pages turn on the beat, sooner the harder the music is. Without a beat, half a second counts as one.
-    const slow = still ? 2 : 1, since = now - cutAt, late = since > rule.beats * 0.5 * slow + 1.5;
-    if (since > 0.65 * slow && !readable && ((s[BEAT] && beats - cutBeat >= rule.beats * slow) || (soft && s[CHORD] && since > 5) || late)) {
+    if (!still && rule.force && taps.length >= 5 && now - stuckAt > (loud ? 3 : 6)) { glitch(0, 7, 0.2); if (loud) glitch(1, 10, 0.2); stuckAt = now; }
+    if (s[BEAT]) { beats++; turnTo += 0.15 + tier * 0.1; if (beats % 4 === 0) lamps.BAR = now; }
+    // The singer turns the pages: each new line is the next one, and coming back after a long rest is a new form.
+    // In louder music the drums turn them as well: a big hit a bar or more after the last page, or enough bars.
+    // Quiet music leaves it to the singer, until nobody has sung for 8 s. Without a beat, half a second counts as one.
+    const slow = still ? 2 : 1, since = now - cutAt, led = rested < 8, wait = led ? (tier > 2 ? 6 : 10) : rule.beats * 0.5 * slow + 1.5, late = since > wait + 2 || (since > wait && s[WEIGHT] > 0.2);
+    // The drums change scenes too: a fill lands on the next page, and when the kick leaves the page empties to the bare form.
+    const bars = s[BEAT] && beats - cutBeat >= rule.beats * slow, big = s[WEIGHT] > 0.6 && beats - cutBeat >= 4 * slow;
+    const turns = s[PHRASE] || s[SCENE] || (!soft && since > 3 && (bars || big)) || (!led && (bars || (soft && s[CHORD] && since > 5))) || late;
+    if (since > 1.5 * slow && !readable && turns) {
       cutBeat = beats;
       pageNo++;
-      if (pageNo >= rule.pages) { reshape(s); if (!soft) { signTill = now + 0.7; if (!still) frozenTill = now + 0.1; seed++; } }
-      if (pageNo % 2 === 0) recolour();
+      if (pageNo >= rule.pages || (s[PHRASE] && rested > 6)) { reshape(s, true); if (loud) { frozenTill = now + 0.1; seed++; } }
       cut(false);
+      if (s[SCENE] === 3) boxes.length = 1;
     }
   }
   // Outside the chain above, so a word can land on any hit, drops included.
-  const word = words.move(dt, now, { kick: s[KICK] || s[DROP], snare: s[SNARE], note: s[NOTE], beat: s[BEAT], lead: s[LEAD] }, W / H, still);
+  const word = words.move(dt, now, { kick: s[KICK] || s[DROP], snare: s[SNARE], note: s[NOTE], beat: s[BEAT], lead: s[LEAD], power: tier / 4 }, W / H, still);
   readable = word.readable;
   if (word.slam) {
-    // The page turns with it: the word lands as part of the beat, not after the voice.
-    if (now - cutAt > 0.3) { cutBeat = beats; cut(false); }
     kickAt = now; push(1.5); frozenTill = -9;
     glitches.forEach(x => { x.till = Math.min(x.till, now + 0.08); });
     if (!still && tier > 1) splitTill = now + 0.09;
   }
+  else if (word.thud) { kickAt = now; push(1); }
   for (const [n, slot] of [['KICK', KICK], ['SNARE', SNARE], ['HAT', HAT], ['RIFF', RIFF], ['NOTE', NOTE], ['CHORD', CHORD], ['BEAT', BEAT], ['GAP', GAP], ['DROP', DROP]]) if (s[slot]) lamps[n] = now;
-  if (s[BUILD] > 0.35) lamps.BUILD = now;
-  // A line only shows for a clear lead, and a long held note swells it.
-  if (now - lineAt > 1 / 32) {
-    lineAt = now;
-    trace.copyWithin(0, 2);
-    trace.set([(s[PITCH] - 0.5) * 0.85, s[LEAD] > 0.25 ? s[LEAD] * (0.4 + s[RICH] * 0.6) + Math.min(1, s[HOLDS] * 0.6) * s[LEAD] : 0], 126);
-  }
-  if (s[RIFF]) { riffAt = now; push(0.5); }
+  if (build > 0.6) lamps.BUILD = now;
+  if (s[RIFF]) push(0.5);
   burst = ease(burst, 0, now - dropAt < 0.12 ? 0 : 4);
   flip = now - dropAt < 0.1 ? flip : 0;
-  const since = now - kickAt, punch = (still ? 0.3 : 1) * rule.punch * Math.exp(-since * 9);
+  const since = now - kickAt, punch = (still ? 0.3 : shape === CITY || shape === MACHINE ? 0.6 : 1) * rule.punch * (duck * 0.6 * Math.max(Math.exp(-since * 9), Math.min(1, heavy * 4)) + heavy * 0.8 + chop * 0.4);
   // The last part of the beat before a page turn winds up: the camera draws back and speeds up into the cut.
-  const next = s[BPM] && beats - cutBeat + 1 >= rule.beats * (still ? 2 : 1) ? Math.max(0, (s[PHASE] - 0.55) / 0.45) ** 2 : 0;
+  const next = rested > 8 && s[BPM] && beats - cutBeat + 1 >= rule.beats * (still ? 2 : 1) ? Math.max(0, (s[PHASE] - 0.55) / 0.45) ** 2 : 0;
   // The clock itself: at rest, plus the last hit dying away, plus the wind-up and any build-up. In a gap it stops dead.
-  const speed = s[HUSH] || s[GAP] ? 0 : rule.rest + rush + (next * 0.4 + s[BUILD] * 0.6) * rule.rush * (still ? 0.3 : 1);
-  rush *= Math.exp(-dt * (rush > rule.rush * 0.4 ? 14 : 3.5));
-  flow += dt * speed;
-  yaw += dt * rule.spin * speed * way;
+  const speed = s[HUSH] || s[GAP] ? 0 : rule.rest + rush + (next * 0.4 + build * 0.6) * rule.rush * (still ? 0.3 : 1);
+  rush *= Math.exp(-dt * (rush > rule.rush * 0.4 ? 14 : 5));
+  flow += dt * (shape === TUNNEL ? speed * 0.5 : speed);
+  yaw += dt * rule.spin * (speed - rush * 0.7) * way;
   turn += (turnTo - turn) * (1 - Math.exp(-dt * 10));
   snap *= Math.exp(-dt * (snap > 0.4 ? 16 : 5));
   for (const b of boxes) if (now >= b.from) b.off = b.off.map(v => v * Math.exp(-dt * (Math.abs(v) > 0.12 ? 16 : 5)));
@@ -485,12 +527,12 @@ export function step(dt, ear) {
   blood.vis_form(formAt, FLOATS, asksAt, 56);
 
   // A build-up closes in.
-  const far = dist * (1.08 - s[POWER] * 0.16) * (1 - punch) * (1 - s[BUILD] * 0.35) * (1 + next * 0.12 + snap * snapZoom) * Math.max(1, H / W * 1.1);
+  const far = dist * (1.08 - s[POWER] * 0.16) * (1 - punch) * (1 - build * 0.35) * (1 + next * 0.12 + snap * snapZoom) * Math.max(1, H / W * 1.1);
   // Inside the tunnel the camera only sways.
   const facing = shape === TUNNEL ? Math.PI / 2 + Math.sin(yaw) * 0.12 : yaw;
   eye = [Math.cos(facing) * Math.cos(high) * far, Math.sin(high) * far, Math.sin(facing) * Math.cos(high) * far];
-  // A bent note leans the whole picture.
-  cam = camera(eye, roll + snap * snapRoll + Math.max(-0.35, Math.min(0.35, s[BENT] * 0.6)), 1.7);
+  const bend = still ? 0.3 : 0.6, jolt = (still ? 0.3 : 1) * [0.3, 0.6, 1.2, 1.1, 0.8][tier] * (shape === TUNNEL ? 0.15 : shape === CITY || (shape === MACHINE && tier > 2) ? 0.4 : 1); // these fill the screen, so a twist turns all of it
+  cam = camera(eye, roll + snap * snapRoll + whip * 0.03 * jolt, 1.7);
 
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(blood.memory.buffer, formAt, FLOATS));
@@ -504,7 +546,10 @@ export function step(dt, ear) {
   gl.useProgram(solid.p);
   gl.uniformMatrix4fv(solid.u('cam'), false, cam);
   gl.uniform3fv(solid.u('eye'), eye);
-  gl.uniform1fv(solid.u('hits'), struck);
+  // In the tunnel one pitch range is a whole slice of the screen, so it must not flash.
+  gl.uniform1fv(solid.u('hits'), struck.map(h => h * duck * (1 + s[BREAK] * 0.4) * (shape === TUNNEL ? 0.45 : 1)));
+  gl.uniform4f(solid.u('voice'), (s[SHIFT] - Math.max(heavy * heavy, chop * 0.5) * (0.3 + tier * 0.15)) * bend - (bump * 0.3 - band.windup[0] * 0.12) * jolt, (twist + held * 1.3 * way) * bend + whip * 0.35 * jolt, sing * 0.6 + held * 0.8, Math.max(0, s[STRAIN] - 0.55) * 2 * sing * bend);
+  gl.uniform1i(solid.u('inside'), shape === TUNNEL ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, VERTS);
   gl.disable(gl.DEPTH_TEST);
   gl.disableVertexAttribArray(0);
@@ -548,19 +593,23 @@ export function step(dt, ear) {
   gl.uniform3i(page.u('wordInk'), by[0], by[1], 0);
   gl.uniform2f(page.u('res'), W, H);
   gl.uniform3fv(page.u('ink'), inks);
-  gl.uniform4fv(page.u('box'), boxes.flatMap(b => [b.at[0] + b.off[0], b.at[1] + b.off[1], b.at[2], b.at[3]]));
-  gl.uniform4fv(page.u('look'), boxes.flatMap(b => b.look[0] === 1 ? [1, b.look[1] + b.off[0], b.look[2] + b.off[1], b.look[3]] : b.look));
+  // Each window moves with the part it follows, and shuts along its shorter side when that part stops. One that spans the page keeps spanning it. The page itself stays put.
+  const play = (still ? 0.3 : 1) * [0.6, 0.8, 1.2, 1.1, 0.9][tier];
+  const seen = boxes.map(b => {
+    const [x, y, w, h] = b.part ? move(band, b.part) : [0, 0, 1, 1], open = b.part ? band.open[b.part] : 1, dx = b.off[0] + x * play, dy = b.off[1] + y * play, tall = b.at[3] > b.at[2], wide = b.at[2] > W / H / 2, high = b.at[3] > 0.5 && b.look[3] !== 3, round = b.look[3] === 1 || b.look[3] === 3;
+    return { box: [b.at[0] + dx, b.at[1] + dy, b.at[2] * (wide ? 1.2 : 1 + (w - 1) * play) * (tall || round ? open : 1), b.at[3] * (high ? 1.2 : 1 + (h - 1) * play) * (tall && !round ? 1 : open)], look: b.look[0] === 1 ? [1, b.look[1] + dx, b.look[2] + dy, b.look[3]] : b.look };
+  });
+  gl.uniform4fv(page.u('box'), seen.flatMap(b => b.box));
+  gl.uniform4fv(page.u('look'), seen.flatMap(b => b.look));
   gl.uniform1fv(page.u('kind'), boxes.map(b => b.kind));
   gl.uniform1fv(page.u('shift'), boxes.map(b => b.shift));
   gl.uniform1i(page.u('boxes'), boxes.length);
   gl.uniform1f(page.u('tick'), Math.floor(now * 14) % 997);
   gl.uniform1f(page.u('seed'), seed % 97);
-  gl.uniform1f(page.u('force'), rule.force);
-  gl.uniform2fv(page.u('lead'), trace);
-  gl.uniform1f(page.u('strings'), now - riffAt < 0.12 ? 1 : 0);
+  gl.uniform1f(page.u('force'), rule.force * duck * (0.6 + heavy * 0.8));
   gl.uniform2fv(page.u('glitch'), glitches.flatMap(x => [now < x.till && !(clear && x.mode === 10) ? x.mode : 0, x.seed]));
   gl.uniform1f(page.u('frozen'), now < frozenTill && !clear ? 0.45 : 0);
-  gl.uniform1f(page.u('melt'), s[BUILD] > 0.35 ? Math.floor(s[BUILD] * 8) / 8 : 0);
+  gl.uniform1f(page.u('melt'), build > 0.6 ? Math.floor(build * 8) / 8 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -589,7 +638,7 @@ try {
   blood.__wasm_call_ctors?.();
   const alloc = n => { const p = blood.blood_alloc(n, 16) >>> 0; if (!p) throw new Error('out of memory'); new Uint8Array(blood.memory.buffer, p, n).fill(0); return p; };
   state = alloc(STATE * 4);
-  spec = alloc(BINS); fine = alloc(BINS);
+  spec = alloc(BINS); fine = alloc(BINS); side2 = alloc(BINS);
   asksAt = alloc(56 * 4);
   formAt = alloc(FLOATS * 4);
   buffer = gl.createBuffer();

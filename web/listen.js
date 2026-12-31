@@ -2,7 +2,7 @@
 // ReazonSpeech k2-v2 and sends back every character, when it was sung and how sure the model is.
 import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
 
-const RATE = 16000, WINDOW = 8, EVERY = 0.8, PAD = 0.5;
+const RATE = 16000, WINDOW = 8, EVERY = 0.8, PAD = 0.5, SHOUT = 4;
 ort.env.wasm.wasmPaths = { wasm: new URL('./models/lib/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href };
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, Math.max(1, navigator.hardwareConcurrency >> 1)) : 1;
 ort.env.logLevel = 'error';
@@ -45,8 +45,8 @@ async function load() {
   for (const l of (await list.text()).split('\n')) { const i = l.lastIndexOf('\t'); if (i > 0) chars[+l.slice(i + 1)] = l.slice(0, i); }
   enc = await get('encoder'); dec = await get('decoder'); join = await get('joiner');
 }
-/** Every character heard in `x`, as [character, second, how sure]. */
-async function read(x) {
+/** Every character heard in `x`, as [character, second, how sure]. `eager`: how readily it guesses instead of staying silent. */
+async function read(x, eager = 0) {
   const pad = PAD * RATE, y = new Float32Array(x.length + 2 * pad);
   y.set(x, pad);
   const [f, T] = features(y), run = async (net, ...feeds) => (await net.run(Object.fromEntries(net.inputNames.map((n, i) => [n, feeds[i]]))))[net.outputNames[0]];
@@ -56,6 +56,7 @@ async function read(x) {
   const out = [];
   for (let t = 0; t < L; t++) {
     const v = (await run(join, new ort.Tensor('float32', heard.data.slice(t * D, (t + 1) * D), [1, D]), state)).data;
+    v[0] -= eager;
     let k = 0, sum = 0;
     for (let i = 1; i < v.length; i++) if (v[i] > v[k]) k = i;
     if (!k) continue;
@@ -95,9 +96,11 @@ async function listen() {
     next = performance.now() + EVERY * 1000;
     const x = new Float32Array(n), end = got;
     for (let i = 0; i < n; i++) x[i] = ring[(end - n + i) % ring.length] / loud * 0.9;
-    const began = performance.now(), from = (end - n) / rate, heard = await read(lower(x));
+    const began = performance.now(), from = (end - n) / rate, song = lower(x), heard = await read(song);
+    // Loud, fast repeating makes the model go quiet. When it hears next to nothing, it gets only the last seconds and a push to guess.
+    const near = song.slice(-SHOUT * RATE), start = (song.length - near.length) / RATE, eager = heard.filter(h => h[1] > song.length / RATE - 3).length < 4 ? await read(near, 2) : [];
     // `ago`: how long before right now the window ended.
-    if (mine === era) postMessage({ heard: heard.map(([c, t, p]) => [c, t + from, p]), from, to: end / rate, ago: (got - end) / rate, ms: performance.now() - began });
+    if (mine === era) postMessage({ heard: heard.map(([c, t, p]) => [c, t + from, p]), eager: eager.map(([c, t, p]) => [c, t + from + start, p]), from, to: end / rate, ago: (got - end) / rate, ms: performance.now() - began });
   }
 }
 onmessage = async ({ data }) => {

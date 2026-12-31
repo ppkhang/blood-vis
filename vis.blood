@@ -36,6 +36,24 @@ const RIFF_WAIT: u64 = 22
 const TRACK: u64 = 23
 /// Middle ranges struck in the last few frames, fading.
 const STRUM: u64 = 24
+/// The singer: how loud against their own loudest, how high against their own range (-1 to 1, 0 when nobody sings),
+/// and how hard they push, 0 to 1, where 0.5 is their usual. Slides are BENT, held notes HOLDS.
+pub const VOICE: u64 = 25
+pub const SHIFT: u64 = 26
+pub const STRAIN: u64 = 27
+/// 1 on the frame the singer starts a new line after a breath, and on the frame they have moved to another part of their range.
+pub const PHRASE: u64 = 10
+pub const MOVED: u64 = 11
+/// How big the drum being hit is against this song's usual one, 0.25 for a usual one to 1. 0 between hits.
+pub const WEIGHT: u64 = 32
+/// 0 to 1: heavy picking, guitar strokes coming hard and fast.
+pub const BREAK: u64 = 33
+/// 1 on the frame of each guitar stroke.
+pub const STROKE: u64 = 12
+const VOICE_TOP: u64 = 28
+const VOICE_LOW: u64 = 29
+const VOICE_HIGH: u64 = 30
+const TILT: u64 = 31
 /// The level over the last several seconds, to notice a surge.
 const SLOW: u64 = 35
 /// What the music is like, each 0 to 1: FULL is how much of the spectrum is filled (distortion, noise),
@@ -83,7 +101,7 @@ const PREV: u64 = 144
 /// Spectrum bins read per frame; the page's analyser must give at least this many.
 pub const BINS: u64 = 1024
 /// Floats the state buffer needs.
-pub const STATE: u64 = 2352
+pub const STATE: u64 = 2364
 /// 32 bands, each 0 to 1 within its own recent range, so they keep moving in a loud mix.
 pub const BANDS: u64 = 1168
 pub const BAND_COUNT: u64 = 32
@@ -96,6 +114,41 @@ const WAIT: u64 = 1296
 /// 1 on the frame something starts in each of ten pitch ranges, whatever instrument it is.
 pub const HITS: u64 = 1312
 pub const RANGES: u64 = 10
+/// How long the singer has been quiet, where in their range MOVED last fired, seconds until it may again.
+const RESTED: u64 = 1277
+const ANCHOR: u64 = 1278
+const MOVED_WAIT: u64 = 1279
+/// For WEIGHT: the loudest the drum being weighed has got, seconds since it was hit, whether it is a snare,
+/// and how loud a kick usually lands, in dB.
+const LANDED: u64 = 1322
+const SINCE: u64 = 1323
+const IS_SNARE: u64 = 1324
+const USUAL_KICK: u64 = 1325
+/// 1 when the last kick was far over the usual.
+const WAS_OVER: u64 = 1311
+/// What the drums say about the scene, on one frame: 1 a fill has landed, 2 the kick came back or doubled up, 3 the kick left.
+pub const SCENE: u64 = 34
+/// For SCENE: kicks lately and usually (4 a second settle near 12), seconds since the last, 1 once there is a groove,
+/// 1 while the kick is away, drums in quick succession, seconds since the last change of groove, 1 when this kick has been counted.
+const GROOVE: u64 = 2352
+const USUAL_GROOVE: u64 = 2353
+const KICKLESS: u64 = 2354
+const GROOVING: u64 = 2355
+const AWAY: u64 = 2356
+const FLURRY: u64 = 2357
+const SETTLED: u64 = 2358
+const COUNTED: u64 = 2359
+/// Seconds a fill has been running, 0 when there is none, and how long until the next one may count.
+const FILLING: u64 = 2360
+const FILL_WAIT: u64 = 2361
+/// Intensity over the last fifth of a second, and for how long it has been well off POWER: positive above, negative below.
+const QUICK: u64 = 2362
+const AHEAD: u64 = 2363
+/// For BREAK: the guitar range's level a frame ago and lately, how far it climbs in a second, whether it is up.
+const STRUNG: u64 = 1326
+const STRUNG_LATELY: u64 = 1327
+const CLIMB: u64 = 1309
+const STRUCK: u64 = 1310
 /// The spectrum two frames ago. The analyser smears a hit over three frames, so this sees more of its rise.
 const OLDER: u64 = 1328
 
@@ -111,7 +164,14 @@ pub fn listen(mut s: [f32], spec: [u8], dt: f32) {
     // Ranges are for a 2048-point analyser at 44.1 or 48 kHz, about 22 Hz a bin.
     s[KICK] = onset(mut s, up, lift, PREV, 0, 2, 7, 2.0f32, 0.45f32, dt)
     s[SNARE] = onset(mut s, up, lift, PREV, 1, 80, 260, 2.0f32, 0.45f32, dt)
+    // A snare is noise: above 5.6 kHz it lifts nearly everything at once, a sung note under a fifth. An S does too, but leaves 1.7 to 3.4 kHz alone.
+    if s[SNARE] > 0.0f32 && (jumped(s, up, lift, 260, 640) < 0.5f32 || jumped(s, up, lift, 80, 160) < 0.4f32) { s[SNARE] = 0.0f32 }
     s[HAT] = onset(mut s, up, lift, PREV, 2, 320, 640, 2.0f32, 0.45f32, dt)
+    if hiss(spec) {
+        s[SNARE] = 0.0f32
+        s[HAT] = 0.0f32
+    }
+    scene(mut s, weigh(mut s, spec, dt), dt)
     let edges: [u64; 11] = [1, 3, 6, 10, 17, 28, 47, 80, 140, 270, 640]
     for k: u64 in 0..10 { s[HITS + k] = onset(mut s, up, lift, OLDER, 3 + k, edges[k], edges[k + 1], 1.7f32, 0.3f32, dt) }
     s[RIFF_WAIT] = s[RIFF_WAIT] - dt
@@ -123,6 +183,7 @@ pub fn listen(mut s: [f32], spec: [u8], dt: f32) {
         s[RIFF] = 1.0f32
         s[RIFF_WAIT] = 0.12f32
     }
+    picking(mut s, spec, dt)
     for b in 0..BAND_COUNT {
         let now: f32 = 0.0f32
         for i in band_edge(b)..band_edge(b + 1) { now += up[i] }
@@ -145,6 +206,121 @@ pub fn listen(mut s: [f32], spec: [u8], dt: f32) {
         s[OLDER + i] = s[PREV + i]
         s[PREV + i] = spec[i].to_f32()
     }
+}
+
+/// A sung S or T: loudest around 6 kHz and fading above 10, with less body under it. Snares have body, hats do not fade.
+/// shortcut: under a loud band the band supplies the body, so an S can still pass there. Needs the voice split off first.
+fn hiss(spec: [u8]) -> bool {
+    let top: f32 = mean(spec, 260, 360)
+    top - mean(spec, 480, 640) > 0.07f32 && top > mean(spec, 30, 80)
+}
+
+/// The share of bins `lo..hi` that got at least 2 dB louder within two frames.
+fn jumped(s: [f32], up: [f32], lift: f32, lo: u64, hi: u64) -> f32 {
+    let n: f32 = 0.0f32
+    for i in lo..hi { if up[i] > raise(s[OLDER + i], lift) + 7.0f32 { n += 1.0f32 } }
+    n / (hi - lo).to_f32()
+}
+
+/// Weighs a drum over the few frames it takes to land, by how loud it gets down low, where kicks and toms are. A snare is
+/// weighed against the kick too, so only a deep one is big.
+fn weigh(mut s: [f32], spec: [u8], dt: f32) -> bool {
+    let real: bool = false
+    s[WEIGHT] = 0.0f32
+    s[SINCE] = s[SINCE] + dt
+    if s[KICK] + s[SNARE] > 0.0f32 && s[SINCE] > 0.12f32 {
+        s[SINCE] = 0.0f32
+        s[LANDED] = -200.0f32
+        s[IS_SNARE] = 1.0f32
+        s[COUNTED] = 0.0f32
+    }
+    if s[SINCE] < 0.08f32 {
+        // The two are often struck together and noticed a frame apart.
+        if s[KICK] > 0.0f32 { s[IS_SNARE] = 0.0f32 }
+        let low: f32 = 0.001f32
+        for i: u64 in 1..13 { low += std.f32.pow(10.0f32, spec[i].to_f32() * 0.02745f32) }
+        s[LANDED] = std.f32.max(s[LANDED], std.f32.ln(low) * 4.343f32)
+        // The first 2 dB over the usual kick are only a bass or guitar note landing with it. 5 dB is as big as it gets: masters are squashed.
+        let over: f32 = s[LANDED] - s[USUAL_KICK]
+        if s[USUAL_KICK] != 0.0f32 { s[WEIGHT] = part(0.25f32 + (if over > 2.0f32 { (over - 2.0f32) * 0.25f32 } else { std.f32.min(0.0f32, over) * 0.04f32 })) }
+        // Bass and guitar notes set the kick off too, but land well under a real one.
+        if s[IS_SNARE] == 0.0f32 && s[COUNTED] == 0.0f32 && (s[USUAL_KICK] == 0.0f32 || over > -4.5f32) {
+            s[COUNTED] = 1.0f32
+            real = true
+        }
+    } else if s[LANDED] > -200.0f32 {
+        if s[IS_SNARE] == 0.0f32 {
+            let over: f32 = s[LANDED] - s[USUAL_KICK]
+            if s[USUAL_KICK] == 0.0f32 { s[USUAL_KICK] = s[LANDED] }
+            // One far over is an accent, two running are the new usual.
+            else if over > 6.0f32 { s[USUAL_KICK] = if s[WAS_OVER] > 0.0f32 { s[LANDED] } else { s[USUAL_KICK] + over * 0.1f32 } }
+            else if over > -6.0f32 { ease(mut s, USUAL_KICK, s[LANDED], 0.3f32) }
+            // Far too soft for a kick, so something else set it off. If the song really got softer, this follows slowly.
+            else { s[USUAL_KICK] = s[USUAL_KICK] - 0.3f32 }
+            s[WAS_OVER] = if over > 6.0f32 { 1.0f32 } else { 0.0f32 }
+        }
+        s[LANDED] = -200.0f32
+    }
+    real
+}
+
+/// Follows the drum pattern for scene changes, after the drums of S6_pO9xj4iM (bench.md): the kick leaves and the rest plays on,
+/// it comes back, it doubles up, or a fill runs into it. `kick` is a real kick landing on this frame.
+fn scene(mut s: [f32], kick: bool, dt: f32) {
+    s[SCENE] = 0.0f32
+    s[GROOVE] = s[GROOVE] * (1.0f32 - dt / 3.0f32)
+    ease(mut s, USUAL_GROOVE, s[GROOVE], dt / 8.0f32)
+    // A groove that is still settling in is not a change of groove.
+    if s[SETTLED] < 6.0f32 { s[USUAL_GROOVE] = std.f32.max(s[USUAL_GROOVE], s[GROOVE]) }
+    s[KICKLESS] = s[KICKLESS] + dt
+    s[SETTLED] = s[SETTLED] + dt
+    s[FLURRY] = s[FLURRY] * (1.0f32 - std.f32.min(1.0f32, dt / 0.4f32)) + (if s[KICK] + s[SNARE] > 0.0f32 { 1.0f32 } else { 0.0f32 })
+    if s[GROOVE] > 2.0f32 { s[GROOVING] = 1.0f32 }
+    // Three usual gaps without a kick, and at least 1.2 s. The usual gap is about 3 / GROOVE as it was at the last kick.
+    let then: f32 = std.f32.max(0.1f32, s[GROOVE] * std.f32.exp(s[KICKLESS] / 3.0f32))
+    if s[GROOVING] > 0.0f32 && s[AWAY] == 0.0f32 && s[KICKLESS] > std.f32.max(1.2f32, std.f32.min(3.0f32, 9.0f32 / then)) {
+        s[AWAY] = 1.0f32
+        s[SCENE] = 3.0f32
+    }
+    // A fill counts on the beat it runs into, not in the middle.
+    s[FILL_WAIT] = s[FILL_WAIT] - dt
+    if s[FILLING] > 0.0f32 {
+        s[FILLING] = s[FILLING] + dt
+        if (s[BEAT] > 0.0f32 && s[FILLING] > 0.25f32) || s[FILLING] > 0.8f32 {
+            s[SCENE] = 1.0f32
+            s[FILLING] = 0.0f32
+            s[FILL_WAIT] = 3.0f32
+            // Its extra kicks are not a new groove.
+            s[SETTLED] = std.f32.min(s[SETTLED], 3.0f32)
+        }
+    } else if s[FLURRY] > 3.5f32 && s[FILL_WAIT] <= 0.0f32 { s[FILLING] = dt }
+    if !kick { return }
+    if s[AWAY] > 0.0f32 {
+        s[AWAY] = 0.0f32
+        s[SCENE] = 2.0f32
+        s[GROOVE] = std.f32.max(2.1f32, s[GROOVE])
+        s[USUAL_GROOVE] = s[GROOVE]
+        s[SETTLED] = 0.0f32
+    } else if s[SETTLED] > 6.0f32 && s[FILLING] == 0.0f32 && s[GROOVE] > 4.0f32 && s[GROOVE] > s[USUAL_GROOVE] * 1.6f32 {
+        s[SCENE] = 2.0f32
+        s[USUAL_GROOVE] = s[GROOVE]
+        s[SETTLED] = 0.0f32
+    }
+    s[GROOVE] = s[GROOVE] + 1.0f32
+    s[KICKLESS] = 0.0f32
+}
+
+/// Heavy picking keeps throwing the guitar's range (100 Hz to 1.3 kHz) up and down. Drums, chords and singing move it far less.
+fn picking(mut s: [f32], spec: [u8], dt: f32) {
+    let now: f32 = mean(spec, 5, 60) * 255.0f32
+    let up: f32 = std.f32.max(0.0f32, now - s[STRUNG])
+    s[STRUNG] = now
+    ease(mut s, CLIMB, up / dt, std.f32.min(1.0f32, dt * 1.6f32))
+    s[BREAK] = part((s[CLIMB] - 400.0f32) / 300.0f32)
+    let high: bool = now > s[STRUNG_LATELY] + (if s[STRUCK] > 0.0f32 { -3.0f32 } else { 3.0f32 })
+    s[STROKE] = if high && s[STRUCK] == 0.0f32 { 1.0f32 } else { 0.0f32 }
+    s[STRUCK] = if high { 1.0f32 } else { 0.0f32 }
+    ease(mut s, STRUNG_LATELY, now, std.f32.min(1.0f32, dt * 7.0f32))
 }
 
 /// First bin of band `b`; the bands widen with pitch, as hearing does.
@@ -263,22 +439,26 @@ fn melody(mut s: [f32], up: [f32], dt: f32) {
 }
 
 @export("vis_lead")
-pub fn lead_line(mut s: [f32], fine: [u8], dt: f32) { lead(mut s, fine, dt) }
+pub fn lead_line(mut s: [f32], fine: [u8], side: [u8], dt: f32) { lead(mut s, fine, side, dt) }
 
 /// Finds the lead line in a spectrum four times finer than the other one (an 8192-point analyser, first `BINS` bins).
+/// `side` is the same for what differs between left and right. Singers are mixed in the middle and guitars to the sides,
+/// so a pitch only counts as far as it stands above the sides. A mono sound has empty sides and counts fully.
 /// A note is a stack of evenly spaced overtones, so each pitch is judged by its whole stack, which a drum does not have.
-pub fn lead(mut s: [f32], fine: [u8], dt: f32) {
+pub fn lead(mut s: [f32], fine: [u8], side: [u8], dt: f32) {
     let clear: Vec<f32> = Vec.filled(BINS, 0.0f32)
     let around: f32 = 0.0f32
     for i: u64 in 0..25 { around += fine[i].to_f32() }
     for i: u64 in 13..1010 {
         around += fine[i + 12].to_f32() - fine[i - 13].to_f32()
-        clear[i] = std.f32.max(0.0f32, fine[i].to_f32() - around / 25.0f32)
+        let middle: f32 = part((fine[i].to_f32() - side[i].to_f32() - 18.0f32) / 24.0f32)
+        clear[i] = std.f32.max(0.0f32, fine[i].to_f32() - around / 25.0f32) * middle
     }
     let shares: [f32; 6] = [2.0f32, 0.9f32, 0.6f32, 0.4f32, 0.3f32, 0.2f32]
     let best: u64 = 30
     let score: f32 = 0.0f32
-    for i: u64 in 30..340 {
+    // 176 Hz to about 1 kHz: higher than that is an overtone, not the note being sung.
+    for i: u64 in 30..180 {
         if clear[i] > 8.0f32 && clear[i] >= clear[i - 1] && clear[i] >= clear[i + 1] {
             let sum: f32 = 0.0f32
             for h: u64 in 1..7 {
@@ -289,6 +469,7 @@ pub fn lead(mut s: [f32], fine: [u8], dt: f32) {
             for m: u64 in 0..3 { sum -= 0.5f32 * nearby(clear, i / 2 + i * m) }
             // The line rarely leaps, so a pitch near the last one gets a head start.
             if std.f32.abs(height(i.to_f32()) - s[TRACK]) < 0.03f32 { sum = sum * 1.15f32 }
+            if s[PITCH] > 0.0f32 && std.f32.abs(height(i.to_f32()) - s[PITCH]) < 0.15f32 { sum = sum * 1.15f32 }
             if sum > score {
                 score = sum
                 best = i
@@ -312,7 +493,10 @@ pub fn lead(mut s: [f32], fine: [u8], dt: f32) {
     s[TRACK] = at
     if s[LEAD] > 0.2f32 {
         if std.f32.abs(at - s[PITCH]) > 0.017f32 { s[NOTE_NEW] = s[NOTE_NEW] + 1.0f32 } else { s[NOTE_NEW] = 0.0f32 }
-        if s[NOTE_NEW] >= 5.0f32 && std.f32.abs(slide) < 0.012f32 {
+        // Singers rarely leap more than a fifth. Such a leap is usually a misheard overtone, so it must stay put for a fifth of a second.
+        let leap: bool = s[PITCH] > 0.0f32 && std.f32.abs(at - s[PITCH]) > 0.18f32
+        if leap && std.f32.abs(slide) > 0.012f32 { s[NOTE_NEW] = 0.0f32 }
+        if s[NOTE_NEW] >= (if leap { 12.0f32 } else { 5.0f32 }) && std.f32.abs(slide) < 0.012f32 {
             s[NOTE] = if s[NOTE_WAIT] <= 0.0f32 { 1.0f32 } else { 0.0f32 }
             s[NOTE_WAIT] = 0.09f32
             s[NOTE_NEW] = 0.0f32
@@ -320,6 +504,73 @@ pub fn lead(mut s: [f32], fine: [u8], dt: f32) {
             s[HOLDS] = 0.0f32
         }
     } else { s[HOLDS] = 0.0f32 }
+    singer(mut s, fine, clear, best, at, dt)
+    s[PHRASE] = 0.0f32
+    s[MOVED] = 0.0f32
+    s[MOVED_WAIT] = s[MOVED_WAIT] - dt
+    if s[VOICE] < 0.15f32 { s[RESTED] = s[RESTED] + dt }
+    // Clearly there: leftovers of the band flicker around 0.3, a singer sits near 0.8. Guitars can pass for a voice for a third
+    // of a second when the chord changes, but with a thin stack of overtones: 0.1 to 0.3, a singer 0.4 and up.
+    if s[VOICE] > 0.6f32 && s[RICH] > 0.35f32 {
+        if s[RESTED] > 0.3f32 {
+            s[PHRASE] = 1.0f32
+            s[ANCHOR] = s[SHIFT]
+            s[MOVED_WAIT] = 0.6f32
+        }
+        s[RESTED] = 0.0f32
+        if std.f32.abs(s[SHIFT] - s[ANCHOR]) > 0.7f32 && s[MOVED_WAIT] <= 0.0f32 {
+            s[MOVED] = 1.0f32
+            s[ANCHOR] = s[SHIFT]
+            s[MOVED_WAIT] = 1.5f32
+        }
+    }
+}
+
+/// How the singer moves inside their own range, loudness and usual tone, so a deep voice and a high one both use all of it.
+fn singer(mut s: [f32], fine: [u8], clear: [f32], best: u64, at: f32, dt: f32) {
+    // Drums and leftover guitar score low here, a voice near 1.
+    if s[LEAD] < 0.55f32 || s[PITCH] <= 0.0f32 {
+        ease(mut s, VOICE, 0.0f32, std.f32.min(1.0f32, dt * 5.0f32))
+        // A breath between words is not the end of the line.
+        ease(mut s, SHIFT, 0.0f32, std.f32.min(1.0f32, dt * 1.5f32))
+        ease(mut s, STRAIN, 0.5f32, std.f32.min(1.0f32, dt * 3.0f32))
+        return
+    }
+    let level: f32 = 0.0f32
+    for h: u64 in 1..5 { level = std.f32.max(level, if best * h < 1008 { fine[best * h].to_f32() } else { 0.0f32 }) }
+    s[VOICE_TOP] = std.f32.max(level, s[VOICE_TOP] - dt * 4.0f32)
+    ease(mut s, VOICE, part(1.0f32 - (s[VOICE_TOP] - level) / 70.0f32), std.f32.min(1.0f32, dt * 16.0f32))
+    // Slides count at once, a leap only once it has settled as a note, so a misheard octave does nothing.
+    let to: f32 = if std.f32.abs(at - s[PITCH]) < 0.035f32 { at } else { s[PITCH] }
+    if s[VOICE_HIGH] == 0.0f32 {
+        s[VOICE_LOW] = to
+        s[VOICE_HIGH] = to
+    }
+    s[VOICE_LOW] = std.f32.min(to, s[VOICE_LOW] + (to - s[VOICE_LOW]) * dt * 0.04f32)
+    s[VOICE_HIGH] = std.f32.max(to, s[VOICE_HIGH] + (to - s[VOICE_HIGH]) * dt * 0.04f32)
+    // At least four semitones each way, or a line on one note would throw it about.
+    let reach: f32 = std.f32.max(0.095f32, (s[VOICE_HIGH] - s[VOICE_LOW]) * 0.5f32)
+    let shift: f32 = (to - (s[VOICE_HIGH] + s[VOICE_LOW]) * 0.5f32) / reach
+    ease(mut s, SHIFT, std.f32.max(-1.0f32, std.f32.min(1.0f32, shift)), std.f32.min(1.0f32, dt * 14.0f32))
+    // A pushed voice gets louder between 2 and 4 kHz than below 1.2 kHz, whatever the note.
+    let high: f32 = 0.0f32
+    let low: f32 = 0.0f32
+    let highs: f32 = 0.001f32
+    let lows: f32 = 0.001f32
+    for h: u64 in 1..26 {
+        let bin: u64 = best * h
+        if bin < 223 {
+            low += fine[bin].to_f32()
+            lows += 1.0f32
+        } else if bin > 380 && bin < 760 {
+            high += fine[bin].to_f32()
+            highs += 1.0f32
+        }
+    }
+    let tilt: f32 = high / highs - low / lows
+    if s[TILT] == 0.0f32 { s[TILT] = tilt }
+    ease(mut s, TILT, tilt, dt * 0.1f32)
+    ease(mut s, STRAIN, part(0.5f32 + (tilt - s[TILT]) / 60.0f32), std.f32.min(1.0f32, dt * 6.0f32))
 }
 
 fn nearby(clear: [f32], at: u64) -> f32 { std.f32.max(clear[at], std.f32.max(clear[at - 1], clear[at + 1])) }
@@ -434,10 +685,23 @@ fn power(mut s: [f32], spec: [u8], dt: f32) {
     let now: f32 = part((wide - 0.1f32) / 0.26f32) * 0.35f32
         + there * (part((fill / 697.0f32 - 0.16f32) / 0.22f32) * 0.35f32 + part((tilt + 12.5f32) / 6.0f32) * 0.25f32 + part((bottom + 3.0f32) / 7.0f32) * 0.08f32)
     if s[DROP] > 0.0f32 { s[RUSH] = 0.2f32 }
+    // A mild song's drop is a mild one.
     s[RUSH] = std.f32.max(0.0f32, s[RUSH] - dt * 0.04f32)
-    let to: f32 = part(now + s[RUSH] * there)
+    let to: f32 = part(now + s[RUSH] * there * now * now)
     ease(mut s, POWER, to, std.f32.min(1.0f32, dt * (if to > s[POWER] { 1.6f32 } else { 0.9f32 })))
-    let edges: [f32; 4] = [0.12f32, 0.37f32, 0.57f32, 0.77f32]
+    // POWER is slow so that one hit is not a new part. When the music stays far off it, that is a new part, so it jumps.
+    ease(mut s, QUICK, to, std.f32.min(1.0f32, dt * 6.0f32))
+    // Until the volume is learned everything sounds too intense.
+    let off: f32 = if s[TOP] > s[KNOB] + 6.0f32 { 0.0f32 } else { s[QUICK] - s[POWER] }
+    if off > 0.07f32 { s[AHEAD] = std.f32.max(0.0f32, s[AHEAD]) + dt }
+    else if off < -0.12f32 { s[AHEAD] = std.f32.min(0.0f32, s[AHEAD]) - dt }
+    else { s[AHEAD] = 0.0f32 }
+    if s[AHEAD] > 0.2f32 || s[AHEAD] < -0.8f32 {
+        s[POWER] = s[QUICK]
+        s[AHEAD] = 0.0f32
+        s[TIER_HELD] = 2.0f32
+    }
+    let edges: [f32; 4] = [0.12f32, 0.37f32, 0.57f32, 0.72f32]
     let old: f32 = s[TIER]
     let tier: f32 = 0.0f32
     for k: u64 in 0..4 {

@@ -105,12 +105,16 @@ test "a wide full sound is more intense than a narrow one just as loud, and near
     assert settled(700, 10u8) == 0.0f32
 }
 
-fn note_at(mut s: [f32], bin: u64, frames: u64) -> f32 {
+fn note_at(mut s: [f32], bin: u64, frames: u64) -> f32 { sung(mut s, bin, frames, 0u8) }
+
+/// `sides`: how loud the same note is in what differs between left and right.
+fn sung(mut s: [f32], bin: u64, frames: u64, sides: u8) -> f32 {
+    let side: Vec<u8> = Vec.filled(vis.BINS, sides)
     let fine: Vec<u8> = Vec.filled(vis.BINS, 60u8)
     for h: u64 in 1..7 { if bin * h < 1000 { fine[bin * h] = 180u8 } }
     let notes: f32 = 0.0f32
     for _i in 0..frames {
-        vis.lead(mut s, fine, FRAME)
+        vis.lead(mut s, fine, side, FRAME)
         notes += s[vis.NOTE]
     }
     notes
@@ -123,4 +127,129 @@ test "a held note counts once, an octave up is a new note twelve semitones highe
     assert s[vis.HOLDS] > 0.7f32
     assert note_at(mut s, 120, 60) == 1.0f32
     assert std.f32.abs(s[vis.PITCH] - low - 0.2857f32) < 0.005f32
+}
+
+test "a voice in the middle is followed, the same note at the sides is not" {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    sung(mut s, 60, 60, 180u8)
+    assert s[vis.VOICE] == 0.0f32
+    sung(mut s, 60, 60, 60u8)
+    assert s[vis.VOICE] > 0.8f32
+}
+
+test "a higher note lifts the voice, a lower one drops it, and silence lets go" {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    note_at(mut s, 60, 60)
+    assert std.f32.abs(s[vis.SHIFT]) < 0.05f32
+    note_at(mut s, 90, 60)
+    assert s[vis.SHIFT] > 0.8f32
+    note_at(mut s, 60, 60)
+    assert s[vis.SHIFT] < -0.8f32
+    let quiet: Vec<u8> = Vec.filled(vis.BINS, 0u8)
+    for _i in 0..240 { vis.lead(mut s, quiet, quiet, FRAME) }
+    assert s[vis.VOICE] < 0.01f32 && std.f32.abs(s[vis.SHIFT]) < 0.05f32
+    // Then a new line starts, and climbs.
+    let fine: Vec<u8> = Vec.filled(vis.BINS, 60u8)
+    let lines: f32 = 0.0f32
+    let moves: f32 = 0.0f32
+    for i: u64 in 0..240 {
+        let bin: u64 = if i < 120 { 60 } else { 90 }
+        for k in 0..vis.BINS { fine[k] = if k > 0 && k % bin == 0 && k < bin * 7 { 180u8 } else { 60u8 } }
+        vis.lead(mut s, fine, quiet, FRAME)
+        lines += s[vis.PHRASE]
+        moves += s[vis.MOVED]
+    }
+    assert lines == 1.0f32
+    assert moves == 1.0f32
+}
+
+/// The heaviest WEIGHT of one drum: `low` and `high` say how loud it is in the lows and the highs.
+fn drum(mut s: [f32], low: u8, high: u8) -> f32 {
+    let spec: Vec<u8> = Vec.filled(vis.BINS, 60u8)
+    let most: f32 = 0.0f32
+    for i: u64 in 0..30 {
+        for b: u64 in 1..13 { spec[b] = if i < 4 { low } else { 60u8 } }
+        for b: u64 in 80..640 { spec[b] = if i < 4 { high } else { 60u8 } }
+        vis.listen(mut s, spec, FRAME)
+        most = std.f32.max(most, s[vis.WEIGHT])
+    }
+    most
+}
+
+test "a drum bigger than the song's usual one weighs more, and nothing weighs between hits" {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    for _i in 0..16 { drum(mut s, 170u8, 80u8) }
+    assert drum(mut s, 170u8, 80u8) < 0.45f32
+    assert drum(mut s, 230u8, 200u8) > 0.9f32
+    assert s[vis.WEIGHT] == 0.0f32
+}
+
+/// Strikes the guitar's middle range every `gap` frames and returns how much that counts as heavy picking.
+fn picked(gap: u64) -> f32 {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    let spec: Vec<u8> = Vec.filled(vis.BINS, 60u8)
+    for i: u64 in 0..300 {
+        for b: u64 in 10..80 { spec[b] = if i % gap < 3 { 190u8 } else { 100u8 } }
+        vis.listen(mut s, spec, FRAME)
+    }
+    s[vis.BREAK]
+}
+
+test "fast hard strokes are heavy picking, slow chords are not" {
+    assert picked(9) > 0.5f32
+    assert picked(30) == 0.0f32
+}
+
+/// Noise that starts suddenly with this much below 3.4 kHz, from 5.6 to 10 and above 10. Returns how many snares it counts as.
+fn burst(body: u8, high: u8, top: u8) -> f32 {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    let spec: Vec<u8> = Vec.filled(vis.BINS, 0u8)
+    let count: f32 = 0.0f32
+    for i: u64 in 0..240 {
+        let on: bool = i % 60 > 50
+        for b: u64 in 1..vis.BINS { spec[b] = if !on { 20u8 } else if b < 160 { body } else if b < 440 { high } else { top } }
+        vis.listen(mut s, spec, FRAME)
+        count += s[vis.SNARE]
+    }
+    count
+}
+
+test "a sung S is not a snare" {
+    assert burst(120u8, 115u8, 115u8) >= 3.0f32
+    assert burst(70u8, 120u8, 80u8) == 0.0f32
+}
+
+/// Plays `beats` beats of 0.4 s with or without a kick over steady highs, and adds up what the drums say about the scene.
+fn groove(mut s: [f32], beats: u64, kick: bool) -> f32 {
+    let spec: Vec<u8> = Vec.filled(vis.BINS, 90u8)
+    let said: f32 = 0.0f32
+    for i: u64 in 0..beats * 24 {
+        for b: u64 in 1..10 { spec[b] = if kick && i % 24 < 5 { 200u8 } else { 70u8 } }
+        vis.listen(mut s, spec, FRAME)
+        said += s[vis.SCENE]
+    }
+    said
+}
+
+test "the kick leaving and coming back each change the scene once, a steady groove does not" {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    groove(mut s, 20, true)
+    assert groove(mut s, 16, true) == 0.0f32
+    assert groove(mut s, 8, false) == 3.0f32
+    assert groove(mut s, 8, true) == 2.0f32
+}
+
+test "a louder part steps up within half a second, and one loud frame does not" {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    let thin: Vec<u8> = Vec.filled(vis.BINS, 25u8)
+    let full: Vec<u8> = Vec.filled(vis.BINS, 25u8)
+    for i: u64 in 0..100 { thin[i] = 200u8 }
+    for i: u64 in 0..700 { full[i] = 200u8 }
+    for _i: u64 in 0..900 { vis.listen(mut s, thin, FRAME) }
+    let before: f32 = s[vis.TIER]
+    vis.listen(mut s, full, FRAME)
+    for _i: u64 in 0..60 { vis.listen(mut s, thin, FRAME) }
+    assert s[vis.TIER] == before
+    for _i: u64 in 0..30 { vis.listen(mut s, full, FRAME) }
+    assert s[vis.TIER] > before
 }

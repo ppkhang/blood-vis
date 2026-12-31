@@ -1,13 +1,19 @@
-// Where the sound comes from. Everything ends up in one analyser that vis.js reads.
+// Where the sound comes from. Everything ends up in one analyser that form.js reads.
 const $ = id => document.getElementById(id);
 let ctx, source, stream;
 export let analyser = null;
 
-/** The ear. `fine` is a second one with four times the detail and four times the delay, for following the lead line. */
+/** The ear. `fine` is a second one with four times the detail and four times the delay, for following the singer. `side` hears only what differs between left and right. */
 export const newAnalyser = on => {
   const ears = [2048, 8192].map(fftSize => new AnalyserNode(on, { fftSize, smoothingTimeConstant: 0, minDecibels: -85, maxDecibels: -15 }));
-  ears[0].connect(ears[1]);
-  return Object.assign(ears[0], { fine: ears[1] });
+  // Averaged over about a quarter second: two guitars beat against each other, so for a moment they can look centred.
+  const side = new AnalyserNode(on, { fftSize: 8192, smoothingTimeConstant: 0.93, minDecibels: -85, maxDecibels: -15 });
+  // Mono must come out as two equal sides, or it would count as "left only".
+  const both = new GainNode(on, { channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' }), split = new ChannelSplitterNode(on, { numberOfOutputs: 2 });
+  // Hangs off `fine`, which stop() never unplugs.
+  ears[0].connect(ears[1]).connect(both).connect(split);
+  [0.5, -0.5].forEach((gain, i) => { const g = new GainNode(on, { gain }); split.connect(g, i); g.connect(side); });
+  return Object.assign(ears[0], { fine: ears[1], side });
 };
 
 async function open() {
@@ -90,7 +96,7 @@ export async function lyrics(on, hear, say) {
   worker.onerror = e => { if (mine === worker) say(`Lyrics could not start: ${e.message ?? 'the speech model is missing'}`, true); };
   worker.postMessage({ port: port2, rate: ctx.sampleRate }, [port2]);
 }
-const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
 
 /** A made-up song whose drums check.js knows exactly: quiet, verse, build, loud. */
 export async function demoSong() {
@@ -202,6 +208,35 @@ export async function denseSong(volume = 1, length = 20) {
     if (i % 3 === 0) { want.note.push(t); want.line.push([t, hz(sung[(i / 3) % 12] + 12)]); tone(t, 'sawtooth', hz(sung[(i / 3) % 12] + 12), 0.2, b * 1.4, { rise: 0.02 }); tone(t, 'sine', hz(sung[(i / 3) % 12] + 12), 0.25, b * 1.4, { rise: 0.02 }); }
   }
   return { song: await off.startRendering(), want };
+}
+
+/** A sung line in the middle, wide guitars at the sides and drums. `line`: [from, to, pitch in Hz, pitch it slides to, how hard it is pushed]. `singing` off leaves only the band, `drums` off takes the drums out. */
+export async function sungSong(singing = true, guitars = 0.5, drums = true) {
+  const line = [[2, 3, 262], [3, 4, 330], [4, 5, 392, 440], [5, 8, 523], [10, 11, 392], [11, 12, 330, 294], [12, 14, 220], [14, 16, 440, 440, 1], [16, 17.5, 587, 587, 1]], off = new OfflineAudioContext(2, 44100 * 20, 44100), out = new DynamicsCompressorNode(off, { threshold: -18, ratio: 6 }), noise = off.createBuffer(1, 44100, 44100), nd = noise.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  out.connect(off.destination);
+  for (const [from, to, f, slide = f, push = 0] of singing ? line : []) {
+    // A buzz through three mouth resonances, with vibrato.
+    const o = new OscillatorNode(off, { type: 'sawtooth', frequency: f }), v = new OscillatorNode(off, { frequency: 5.5 }), depth = new GainNode(off, { gain: f * 0.008 }), g = new GainNode(off, { gain: 0 });
+    o.frequency.setValueAtTime(f, from + 0.3); o.frequency.linearRampToValueAtTime(slide, to - 0.2);
+    v.connect(depth).connect(o.frequency);
+    g.gain.setValueAtTime(0, from); g.gain.linearRampToValueAtTime(0.5, from + 0.04); g.gain.setValueAtTime(0.5, to - 0.08); g.gain.linearRampToValueAtTime(0, to - 0.02);
+    for (const [hz, gain] of [[700, 1], [1200, 0.6 + push], [2800, 0.25 + push * 1.5]]) { const b = new BiquadFilterNode(off, { type: 'bandpass', frequency: hz, Q: 3 }); o.connect(b).connect(new GainNode(off, { gain })).connect(g); }
+    g.connect(out); o.start(from); v.start(from); o.stop(to); v.stop(to);
+    // An S before every other note, and the mouth closing twice a second, as words do.
+    if (from % 2 === 0) { const n = new AudioBufferSourceNode(off, { buffer: noise }), b = new BiquadFilterNode(off, { type: 'bandpass', frequency: 6000, Q: 1 }), e = new GainNode(off, { gain: 0 }); e.gain.setValueAtTime(0.15, from - 0.1); e.gain.linearRampToValueAtTime(0, from + 0.02); n.connect(b).connect(e).connect(out); n.start(from - 0.1, 0, 0.13); }
+    for (let t = from + 0.45; t < to - 0.4; t += 0.45) { g.gain.setValueAtTime(0.5, t); g.gain.linearRampToValueAtTime(0.08, t + 0.04); g.gain.linearRampToValueAtTime(0.5, t + 0.09); }
+  }
+  for (const pan of [-1, 1]) {
+    const p = new StereoPannerNode(off, { pan }), w = new WaveShaperNode(off, { curve: Float32Array.from({ length: 2049 }, (_, i) => Math.tanh((i / 1024 - 1) * 8) * 0.4) });
+    w.connect(new GainNode(off, { gain: guitars })).connect(p).connect(out);
+    for (let i = 0; i < 40; i++) for (const n of [0, 7, 12, 19]) { const o = new OscillatorNode(off, { type: 'sawtooth', frequency: 110 * 2 ** ((n + [0, -4, 3, -2][(i >> 3) % 4]) / 12), detune: pan * 7 }), g = new GainNode(off, { gain: 0.25 }); o.connect(g).connect(w); o.start(i / 2 + (pan + 1) * 0.004); o.stop(i / 2 + 0.45); }
+  }
+  for (let i = 0; drums && i < 40; i++) {
+    const k = new OscillatorNode(off, { frequency: 150 }), g = new GainNode(off), t = i / 2;
+    if (i % 2) { const n = new AudioBufferSourceNode(off, { buffer: noise }); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.15); n.connect(g).connect(out); n.start(t, 0, 0.16); } else { k.frequency.exponentialRampToValueAtTime(48, t + 0.08); g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18); k.connect(g).connect(out); k.start(t); k.stop(t + 0.2); }
+  }
+  return { song: await off.startRendering(), line };
 }
 
 async function demo() {

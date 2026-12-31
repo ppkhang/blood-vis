@@ -194,3 +194,14 @@ Measured in the YouTube page with a copy of the formulas, 4 s averages. The belt
 - `repeats()`: one piece five times over, 97 to 100 % of kicks, snares, hats, riffs and notes are heard the same. The scenes were what differed.
 - `choruses()`: verse and chorus three times, the third round gets 7 of 7 or 8 of 8 of the second round's scenes. The first round differs while the song is being learned.
 - Frames queuing at 144 a second, 1920x1080: 192 ms behind typically and 280 at worst, now 12 and 24.
+
+## Eight levels, each one a range (2026-12-31)
+
+STILL, CALM, SWING, LIVE, HARD, HEAVY, MAX, PEAK. SWING, HEAVY and PEAK are new. They begin at 0, .12, .26, .4, .54, .68, .8 and .9.
+
+- PEAK needs a drop or a singer going all out, stays six seconds at most, then rests for ten. With a longer rest the third chorus missed it, and only 5 of 10 scenes matched.
+- Inside a level the exact intensity adds windows, a second body, echoes behind the form, the fourth colour, coarser print, thicker frames, busier layouts and more tilt, and slides distance and speed.
+- `choruses()`: third round 8 of 9 like the second.
+- Worst flashes in one second, dense song locked to one level: PEAK 3.5 to 7.5 (average of six 5.7), MAX 4 to 8.5 (of three 6.2), MAX before this 5 to 7.5 (of three 6.2). All over the guideline of 3. Random colours make it vary between runs. Less flashing: 1.
+- Milliseconds a frame at 1920x1080: LIVE 15.3 (was 13.5), MAX 15 (was 15.6), PEAK 16.8.
+- `jumps()`: a level holds two seconds before it falls, one before it rises, unless there is a drop.

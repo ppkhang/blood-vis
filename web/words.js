@@ -1,4 +1,4 @@
-// Lyrics as type. The song was read ahead, so every character is there in its place the moment it is sung, a short English word all at once, stays while the
+// Lyrics as type. The song was read ahead, so every character is there in its place the moment it is sung, a short English word or a しょ all at once, stays while the
 // phrase is sung, and is cut off when it is over. Drums only nudge it: it has to be readable.
 const SURE = 0.6, LOOSE = 0.25, CELL = 192, MOST = 30, FONT = `900 ${CELL * 0.92}px "Yu Gothic UI", "Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP", sans-serif`;
 export const COUNT = MOST * 4;
@@ -49,7 +49,7 @@ export function repeatIn(heard) {
 export const sheet = new OffscreenCanvas(CELL * MOST, CELL * 2);
 const pen = sheet.getContext('2d');
 export let version = 0;
-/** One box a character, behind it its shadow: middle x, y, width, height, then left and right edge in the sheet, 1 for the front or 0.5 for the shadow, and four times the row in the sheet plus the tilt. */
+/** One box a character, behind it its shadow: middle x, y, width, height, then left and right edge in the sheet, 1 for the front or 0.5 for the shadow, and the row in the sheet. */
 export const data = new Float32Array(COUNT * 8);
 export const log = [];
 /** What is on screen, newest last: { p: the phrase, look: from place(), slot: its row in the sheet, end: when it goes }. */
@@ -67,8 +67,11 @@ export function short(text) {
   }).filter(w => w.beats < 3);
 }
 
-/** Where a phrase stands. The same words always get the same place, so a chorus looks like itself. `row`: 1 for the upper half, -1 for the lower, when lines come so fast that two are up at once. */
-function place(text, aspect, power, row, slot) {
+/** Small kana that make one sound with the character before: しょ, ティ. Not っ, which is a beat of its own. */
+export const joins = c => /^[ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ]/.test(c ?? '');
+
+/** Where a phrase stands. The same words always get the same place, so a chorus looks like itself. `pair`: lines come so fast that two are up at once, and `by` is the look of the one that is there already. */
+function place(text, aspect, power, pair, by, slot) {
   const c = [...text], loud = 0.65 + 0.35 * power, narrow = /[\p{Script=Latin}0-9]/u.test(text);
   let seed = 7;
   for (const x of c) seed = seed * 31 + x.codePointAt(0) >>> 0;
@@ -78,12 +81,21 @@ function place(text, aspect, power, row, slot) {
   // Too much English for one row: the second starts at the word nearest the middle.
   const starts = all > 10.5 ? c.map((x, i) => i).filter(i => i && c[i - 1] === ' ') : [];
   const turn = starts.length ? starts.reduce((a, i) => Math.abs(left(i) - all / 2) < Math.abs(left(a) - all / 2) ? i : a) : c.length, rows = [left(turn), all - left(turn)], n = Math.max(...rows);
-  // Two lines up at once look better in different sizes.
-  const vary = row ? span(0.6, 1.05) : 1;
-  const tall = !row && !narrow && c.length > 1 && c.length < 5 && rnd() < 0.5, size = (tall ? Math.min(0.45, 0.92 / n) : Math.min((turn < c.length ? 0.34 : 0.62) * (row ? 0.56 * vary : 1), 0.86 * aspect / n * Math.min(1, vary))) * loud;
-  // And tilted, up to 8 degrees. Long ones less, so the ends do not run into the other line.
-  const tilt = row ? (rnd() < 0.5 ? -1 : 1) * span(0.5, 1) * Math.min(0.14, 0.1 / (n * size)) : 0;
-  const middle = tall ? [span(0.12, 0.34) * aspect * (rnd() < 0.5 ? -1 : 1), 0] : [n * size < aspect * 0.6 ? span(-0.16, 0.16) * aspect : 0, row ? row * 0.21 : span(-0.1, 0.1)];
+  let tall = !narrow && c.length > 1 && c.length < 5 && rnd() < 0.5, size = (tall ? Math.min(0.45, 0.92 / n) : Math.min(turn < c.length ? 0.34 : 0.62, 0.86 * aspect / n)) * loud;
+  let middle = tall ? [span(0.12, 0.34) * aspect * (rnd() < 0.5 ? -1 : 1), 0] : [n * size < aspect * 0.6 ? span(-0.16, 0.16) * aspect : 0, span(-0.1, 0.1)], row = 0;
+  if (pair) {
+    // Two up at once: in different sizes, some downwards at a side, the others across in the upper or lower half.
+    const vary = span(0.6, 1.05) * loud, edge = 0.46 * aspect, gap = 0.04, sides = by ? [[-edge, by.left - gap], [by.right + gap, edge]].sort((a, b) => b[1] - b[0] - a[1] + a[0])[0] : null;
+    const side = sides ?? (rnd() < 0.5 ? [-edge, -0.1 * aspect] : [0.1 * aspect, edge]), room = side[1] - side[0], down = Math.min(0.4 * vary, 0.9 / n, room);
+    tall = !narrow && c.length > 1 && c.length < 6 && down > 0.14 && rnd() < 0.55;
+    // Beside one that goes down there is only that side. Under or over one that goes across there is the whole width.
+    const [from, to] = by?.tall || tall ? side : [-edge, edge];
+    size = tall ? down : Math.min((turn < c.length ? 0.34 : 0.62) * 0.56 * vary, (to - from) / n);
+    row = tall ? 1 : by && !by.tall ? -by.row : rnd() < 0.5 ? 1 : -1;
+    const free = (to - from - (tall ? 1 : n) * size) / 2;
+    middle = [(from + to) / 2 + span(-0.8, 0.8) * Math.min(free, 0.2 * aspect), tall ? 0 : row * 0.21];
+  }
+  const half = (tall ? 1 : n) * size / 2;
   pen.clearRect(0, slot * CELL, sheet.width, CELL);
   pen.textAlign = 'center';
   pen.textBaseline = 'middle';
@@ -104,7 +116,8 @@ function place(text, aspect, power, row, slot) {
   // For each character, the number of the one it comes in with.
   const first = c.map((_, i) => i);
   for (const w of short(text)) first.fill(w.from, w.from, w.from + w.n);
-  return { size, middle, tall, wide, at, first, row, tilt };
+  c.forEach((x, i) => { if (i && joins(x)) first[i] = first[i - 1]; });
+  return { size, middle, tall, wide, at, first, pair, row, left: middle[0] - half, right: middle[0] + half };
 }
 /**
  * Fills `data` for this moment. `phrases` come from lines.js, `t` is where the song is in seconds or null, `hit` how hard a drum
@@ -120,10 +133,10 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
     // The plan gets better while the song plays, and the same phrase may move a little. It keeps its place.
     if (top?.p.text === p.text && Math.abs(top.p.at - p.at) <= 0.6) top.p = p;
     else {
-      const next = phrases[phrases.indexOf(p) + 1], fast = (a, b) => b && b.at - a.at < FAST && b.at - a.out < 0.1, stays = top?.look.row && fast(top.p, p);
-      const slot = stays ? 1 - top.slot : 0, row = stays ? -top.look.row : fast(p, next) ? 1 : 0;
+      const next = phrases[phrases.indexOf(p) + 1], fast = (a, b) => b && b.at - a.at < FAST && b.at - a.out < 0.1, stays = !!top?.look.pair && fast(top.p, p);
+      const slot = stays ? 1 - top.slot : 0;
       if (stays) top.end = top.p.out + STAY;
-      cards = [...(stays ? [top] : []), top = { p, slot, look: place(p.text, aspect, power, row, slot) }];
+      cards = [...(stays ? [top] : []), top = { p, slot, look: place(p.text, aspect, power, stays || !!fast(p, next), stays ? top.look : null, slot) }];
       log.push({ word: p.text, late: +(t - p.at).toFixed(3) });
     }
     top.end = p.out;
@@ -135,7 +148,7 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
   return { on: cards.length > 0, word: cards.at(-1)?.p.text ?? '' };
 }
 function draw({ p, look, slot, end }, t, held, calm) {
-  const { size, middle, tall, wide, at, first, tilt } = look, cos = Math.cos(tilt), sin = Math.sin(tilt), last = p.times.length - 1, leave = Math.min(1, (end - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07, box = slot * MOST * 2;
+  const { size, middle, tall, wide, at, first } = look, last = p.times.length - 1, leave = Math.min(1, (end - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07, box = slot * MOST * 2;
   p.times.forEach((when, i) => {
     const since = t - p.times[first[i]] + 0.03, age = t - when + 0.03;
     if (since < 0) return;
@@ -143,8 +156,8 @@ function draw({ p, look, slot, end }, t, held, calm) {
     // A held note pulls its character out along the line, into the room of the next one, and lets go when that is sung.
     // Not if the next one is there already.
     const next = first[i + 1] === i + 1 ? p.times[i + 1] : 0, pull = i === last ? (age > 0.35 ? held * 0.7 : 0) : t < next && next - when > 0.45 ? Math.max(0, Math.min(0.7, (age - 0.25) * 1.1)) : 0, w = wide[i] * s * pop * (tall ? 1 : 1 + pull), h = s * pop * (tall ? 1 + pull : 1) * leave;
-    const right = at[i][0] * s + (tall ? 0 : pull * wide[i] * s / 2), up = at[i][1] * s - (tall ? pull * s / 2 : 0), x = middle[0] + right * cos - up * sin, y = middle[1] + right * sin + up * cos, half = wide[i] / 2 * 0.98, u = i + 0.5;
-    data.set([x + size * 0.045, y - size * 0.045 * leave, w, h, (u - half) / MOST, (u + half) / MOST, 0.5, slot * 4 + tilt], (box + i) * 8);
-    data.set([x, y, w, h, (u - half) / MOST, (u + half) / MOST, 1, slot * 4 + tilt], (box + MOST + i) * 8);
+    const x = middle[0] + at[i][0] * s + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] + at[i][1] * s - (tall ? pull * s / 2 : 0), half = wide[i] / 2 * 0.98, u = i + 0.5;
+    data.set([x + size * 0.045, y - size * 0.045 * leave, w, h, (u - half) / MOST, (u + half) / MOST, 0.5, slot], (box + i) * 8);
+    data.set([x, y, w, h, (u - half) / MOST, (u + half) / MOST, 1, slot], (box + MOST + i) * 8);
   });
 }

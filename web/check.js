@@ -248,14 +248,21 @@ export async function lyrics() {
   // What is on screen at second `t`. 30 is where the shadows end.
   const seen = (text, t) => { reset(); const times = [...text].map((_, i) => 1 + i * 0.1); show([{ text, at: 1, times, out: 9 }], t, 0.016, {}, 1.78, true); return [...text].filter((_, i) => data[(30 + i) * 8 + 2] > 0).length; };
   tests.onScreen = seen('light', 1) === 5 && seen('yesterday', 1) === 1 && seen('時計', 1) === 1 && seen('ダダダ', 1.11) === 2 && seen('light 時計', 1) === 5;
+  // One sound, one piece: しょ and ティ. っ is a beat of its own.
+  tests.joined = seen('しょうじょ', 1) === 2 && seen('しょうじょ', 1.21) === 3 && seen('しょうじょ', 1.31) === 5 && seen('ティー', 1) === 2 && seen('きって', 1) === 1
+    && plan([], [], [{ guess: false, chars: as('ァィゥァィゥキョキョ', 1, 10).map((c, i) => [...c, i ? 0 : 1, 1]) }]).every((p, i) => !i || !/^[ァィゥョ]/.test(p.text));
   // How many characters are up at second `t`, frame by frame from 0, with someone singing until `quiet`.
   const up = (list, t, quiet = 0) => { reset(); for (let k = 0; k <= t * 60; k++) show(list, k / 60, 1 / 60, { sung: k / 60 < quiet }, 1.78, true); return data.reduce((a, v, i) => a + (i % 8 === 6 && v === 1), 0); };
   const ph = (text, at, out) => ({ text, at, out, times: [...text].map(() => at) }), fastOnes = [ph('いぬ', 1, 1.47), ph('さかな', 1.5, 1.97), ph('とり', 2, 4)], slowOnes = [ph('いぬ', 1, 2.47), ph('さかな', 2.5, 4)];
   // Fast ones overlap, two at a time at most. Slow ones do not.
   tests.fastStay = up(fastOnes, 1.7) === 5 && up(fastOnes, 2.2) === 5 && up(fastOnes, 3.2) === 2 && up(slowOnes, 2.7) === 3;
-  // Lines that share the screen are tilted, and only those.
-  const tilts = list => { up(list, 1.7); return [...data].filter((v, i) => i % 8 === 7 && data[i - 1] === 1).map(v => Math.abs(v - Math.round(v / 4) * 4)); };
-  tests.tilt = tilts(fastOnes).length === 5 && tilts(fastOnes).every(v => v > 0.02 && v < 0.15) && tilts(slowOnes).every(v => v === 0);
+  // Two up at once: some go down and some across, and they never touch.
+  const words2 = ['いぬ', 'さかな', 'とり', 'よるのうみ', 'ほし', 'light', 'かぜ', 'つきよ', 'あさまで', 'ゆめ'], many = words2.map((w, k) => ph(w, 1 + k * 0.5, 1.47 + k * 0.5)), dirs = new Set();
+  tests.directions = words2.slice(1).every((_, k) => {
+    up(many, 1.7 + k * 0.5);
+    const [a, b] = [0, 1].map(s => { const c = []; for (let i = 0; i < data.length; i += 8) if (data[i + 6] === 1 && data[i + 7] === s) c.push(data.slice(i, i + 4)); dirs.add(Math.abs(c[0][0] - c.at(-1)[0]) < 1e-6); return [0, 1].flatMap(d => [Math.min(...c.map(q => q[d] - q[d + 2] / 2)), Math.max(...c.map(q => q[d] + q[d + 2] / 2))]); });
+    return a[1] <= b[0] || b[1] <= a[0] || a[3] <= b[2] || b[3] <= a[2];
+  }) && dirs.size === 2;
   // A held last word stays while it is sung, but not for ever, and makes way for the next.
   tests.heldStay = up([ph('いぬ', 1, 2)], 2.5, 3) === 2 && up([ph('いぬ', 1, 2)], 3.3, 3) === 0 && up([ph('いぬ', 1, 2)], 2.1) === 0 && up([ph('いぬ', 1, 2)], 5, 9) === 0 && up([ph('いぬ', 1, 2), ph('さかな', 2.5, 4)], 2.8, 9) === 3;
   reset();

@@ -1,6 +1,6 @@
 // Which phrases to show and when. Two sources: what the speech model heard in the file (right moment, sometimes wrong words)
 // and lyrics looked up by title (right words, timed for another recording). Lyrics only count once they match what was heard.
-import { wordsIn, repeatIn, short } from './words.js';
+import { wordsIn, repeatIn, short, joins } from './words.js';
 
 const plain = c => c.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, x => String.fromCharCode(x.charCodeAt(0) - 96)).replace(/[^\p{L}\p{N}ー]/gu, '');
 // What is worth showing: letters, and the apostrophe inside a word. English letters go by much faster than Japanese ones.
@@ -233,8 +233,8 @@ function phrases(chars) {
   const out = [];
   let i = 0;
   // English words are told apart by the spaces, which are not in `chars` any more.
-  const words = chars.reduce((a, c) => { if (!a.length || c[3]) a.push(''); a[a.length - 1] += c[0]; return a; }, []).flatMap(w => [...cutter.segment(w)].map(s => s.segment)).reduce((a, w) => { if (/^['’]/.test(w) || (/['’]$/.test(a.at(-1) ?? ''))) a[a.length - 1] += w; else a.push(w); return a; }, []);
-  for (const segment of words) for (const part of [...segment].reduce((a, c, k) => { if (k % (latin(c) ? MOST : LONG) === 0) a.push([]); a.at(-1).push(c); return a; }, [])) {
+  const words = chars.reduce((a, c) => { if (!a.length || c[3]) a.push(''); a[a.length - 1] += c[0]; return a; }, []).flatMap(w => [...cutter.segment(w)].map(s => s.segment)).reduce((a, w) => { if (/^['’]/.test(w) || (a.length && joins(w)) || (/['’]$/.test(a.at(-1) ?? ''))) a[a.length - 1] += w; else a.push(w); return a; }, []);
+  for (const segment of words) for (const part of [...segment].reduce((a, c, k) => { if (!k || (k % (latin(c) ? MOST : LONG) === 0 && !joins(c))) a.push([]); a.at(-1).push(c); return a; }, [])) {
     const word = chars.slice(i, i + part.length), now = out.at(-1), kana = /^\p{Script=Hiragana}+$/u.test(segment);
     i += part.length;
     // English letters are about half as wide.

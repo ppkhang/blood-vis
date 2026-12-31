@@ -215,3 +215,5 @@ Song files only. The model reads the whole file ahead of the music, lyrics come 
 - Words on time: offline film, every phrase starts within one frame. In a covered browser pane 0.27 s late in the middle, since it drew with gaps of up to a second.
 - Reading 8 s of song took 1.5 to 4 s with a game running and the processor at 99 %, against 0.2 to 0.7 s before. Loading the model took 21 s then. A song waits up to 10 s for its first words.
 - Lining up 69 versions after every piece was slow, so once one fits, only the best four are kept: under 0.1 s.
+- Covers, 22 files from video sites: the original's lyrics are there under the song's title for 19. Not on lrclib.net at all, also not under the original artist: バスケットワーム, よくばり, 東京は夜.
+- ザネリ and シザーハンズ (covers, matched with the originals' lyrics): matched after 3 % of the file. ザネリ has no times there and scored 0.74 to 0.91. シザーハンズ first sat 70 s off, since it opens with a chorus that comes back; now 0 to 2 s from the first piece on.

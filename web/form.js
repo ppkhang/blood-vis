@@ -115,7 +115,7 @@ const glyph = program(`
   layout(location = 0) in vec4 at; layout(location = 1) in vec4 cell; uniform float roll, wide; out vec2 uv; flat out float side;
   void main() {
     vec2 k = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * (at.xy + (k - .5) * at.zw);
-    uv = vec2(mix(cell.x, cell.y, k.x), 1. - k.y);
+    uv = vec2(mix(cell.x, cell.y, k.x), (1. - k.y + cell.w) / 2.);
     side = cell.z;
     gl_Position = vec4(p.x * 2. / wide, p.y * 2., 0, 1);
   }`, `in vec2 uv; flat in float side; uniform sampler2D sheet; out vec4 o; void main() { if (texture(sheet, uv).a < .5) discard; o = vec4(side, 0, 0, 1); }`);
@@ -578,7 +578,7 @@ export function step(dt, ear) {
       if (s[SCENE] === 3 || due?.bare) { boxes.length = 1; scenes.at(-1).bare = true; }
     }
   }
-  const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, power: Math.min(1, rule.loud / 4) }, W / H, still);
+  const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, sung: s[VOICE] > 0.3, power: Math.min(1, rule.loud / 4) }, W / H, still);
   for (const [n, slot] of [['KICK', KICK], ['SNARE', SNARE], ['HAT', HAT], ['RIFF', RIFF], ['NOTE', NOTE], ['CHORD', CHORD], ['BEAT', BEAT], ['GAP', GAP], ['DROP', DROP]]) if (s[slot]) lamps[n] = now;
   if (build > 0.6) lamps.BUILD = now;
   if (s[RIFF]) push(0.5);

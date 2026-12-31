@@ -248,6 +248,13 @@ export async function lyrics() {
   // What is on screen at second `t`. 30 is where the shadows end.
   const seen = (text, t) => { reset(); const times = [...text].map((_, i) => 1 + i * 0.1); show([{ text, at: 1, times, out: 9 }], t, 0.016, {}, 1.78, true); return [...text].filter((_, i) => data[(30 + i) * 8 + 2] > 0).length; };
   tests.onScreen = seen('light', 1) === 5 && seen('yesterday', 1) === 1 && seen('時計', 1) === 1 && seen('ダダダ', 1.11) === 2 && seen('light 時計', 1) === 5;
+  // How many characters are up at second `t`, frame by frame from 0, with someone singing until `quiet`.
+  const up = (list, t, quiet = 0) => { reset(); for (let k = 0; k <= t * 60; k++) show(list, k / 60, 1 / 60, { sung: k / 60 < quiet }, 1.78, true); return data.reduce((a, v, i) => a + (i % 8 === 6 && v === 1), 0); };
+  const ph = (text, at, out) => ({ text, at, out, times: [...text].map(() => at) }), fastOnes = [ph('いぬ', 1, 1.47), ph('さかな', 1.5, 1.97), ph('とり', 2, 4)], slowOnes = [ph('いぬ', 1, 2.47), ph('さかな', 2.5, 4)];
+  // Fast ones overlap, two at a time at most. Slow ones do not.
+  tests.fastStay = up(fastOnes, 1.7) === 5 && up(fastOnes, 2.2) === 5 && up(fastOnes, 3.2) === 2 && up(slowOnes, 2.7) === 3;
+  // A held last word stays while it is sung, but not for ever, and makes way for the next.
+  tests.heldStay = up([ph('いぬ', 1, 2)], 2.5, 3) === 2 && up([ph('いぬ', 1, 2)], 3.3, 3) === 0 && up([ph('いぬ', 1, 2)], 2.1) === 0 && up([ph('いぬ', 1, 2)], 5, 9) === 0 && up([ph('いぬ', 1, 2), ph('さかな', 2.5, 4)], 2.8, 9) === 3;
   reset();
   const rapid = plan([], [], [{ guess: false, chars: 'straight through strange crowds breathe bright night dreams'.split(' ').flatMap((w, k) => [...w].map((c, i) => [c, 10 + k * 0.18 + i * 0.01, 1, !i && k ? 2 : 0, 0.2])) }]);
   tests.rapid = rapid.length < 5 && rapid.every(p => p.out - p.at > 0.45 && [...p.text].length <= 30) && rapid.map(p => p.text).join(' ').split(' ').length === 8;

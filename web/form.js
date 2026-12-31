@@ -6,7 +6,7 @@ import { newMemory, remember, recall } from './memory.js';
 
 const KICK = 0, SNARE = 1, HAT = 2, DROP = 5, BANDS = 1168, HITS = 1312, FULL = 36, BUSY = 37, BRIGHT = 38, BASS = 39, FORM = 44;
 const NOTE = 48, PITCH = 49, CHORD = 50, BUILD = 51, GAP = 52, BPM = 53, BEAT = 54, HUSH = 56, POWER = 43, TIER = 13, LEVEL = 3, LEAD = 17, BENT = 18, HOLDS = 19, VOICE = 25, SHIFT = 26, STRAIN = 27, PHRASE = 10, MOVED = 11, STROKE = 12, WEIGHT = 32, SCENE = 34, BREAK = 33, RIFF = 21, PHASE = 55;
-const STATE = 2364, BINS = 1024, FLOATS = 258048, VERTS = FLOATS / 4, MAX = 12;
+const STATE = 2401, BINS = 1024, FLOATS = 258048, VERTS = FLOATS / 4, MAX = 12;
 const LIGHT = 0, FLOWER = 1, MACHINE = 2, BLADE = 3, CITY = 4, TUNNEL = 5, WAVE = 6, RIBBON = 7;
 const $ = id => document.getElementById(id), canvas = $('c'), calm = $('calm');
 calm.checked = matchMedia('(prefers-reduced-motion: reduce)').matches;

@@ -173,3 +173,24 @@ Built-in AMD graphics, 1920x1080, a whole frame including the graphics chip. 16.
 
 - Normal, `chorus`: 5.5 to 7.5, over the guideline, at MAX when a scene lands or the drums are dense. Stacked glitches now wait after a new scene.
 - Less flashing: was 4.5 to 5 at MAX, so that switch now stops at LIVE.
+
+## Singers going all out, and overdrive (2026-12-31)
+
+Intensity ignored the singer: over a thin band, singing all out scored 0.08, below plain singing over a louder band (0.09 to 0.12). Now BELT and GRIT add to it.
+Measured in the YouTube page with a copy of the formulas, 4 s averages. The belting part was trimmed a little afterwards, so the real "now" values are slightly lower.
+
+| Song | Part | before | now | grit | singer's tone |
+|---|---|---|---|---|---|
+| YOUNG GIRL A rock arrange | verse, 0:30 to 0:50 | 0.46 | 0.51 to 0.68 | 0.4 | -76 to -61 |
+| | chorus, 1:06 to 1:22 | 0.78 to 0.84 | 0.93 to 1.00 | 0.8 to 0.95 | -64 to -45 |
+| あぶく (mild) | verse, 0:40 to 0:52 | 0.07 to 0.18 | 0.16 to 0.27 | 0 to 0.15 | -103 to -76 |
+| | chorus, 0:52 to 1:08 | 0.31 to 0.40 | 0.50 to 0.60 | 0.2 to 0.3 | -67 to -55 |
+
+- Made-up song, `heart()`: soft singing 0.06 and high but gentle 0.05 (unchanged), all out 0.42, rasping voice 0.21 to 0.56.
+- Known limit: a quiet overdriven guitar in an otherwise loud song still reads as calm (0.10).
+
+## Same part, same picture (2026-12-31)
+
+- `repeats()`: one piece five times over, 97 to 100 % of kicks, snares, hats, riffs and notes are heard the same. The scenes were what differed.
+- `choruses()`: verse and chorus three times, the third round gets 7 of 7 or 8 of 8 of the second round's scenes. The first round differs while the song is being learned.
+- Frames queuing at 144 a second, 1920x1080: 192 ms behind typically and 280 at worst, now 12 and 24.

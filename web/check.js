@@ -4,8 +4,8 @@ import { demoSong, denseSong, sungSong, newAnalyser, tracks, TRACKS } from './so
 
 export async function check() {
   const song = await demoSong(), blood = (await WebAssembly.instantiateStreaming(fetch('vis.wasm'))).instance.exports;
-  const state = blood.blood_alloc(2364 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0;
-  new Uint8Array(blood.memory.buffer, state, 2364 * 4).fill(0);
+  const state = blood.blood_alloc(2401 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0;
+  new Uint8Array(blood.memory.buffer, state, 2401 * 4).fill(0);
   const off = new OfflineAudioContext(song.numberOfChannels, song.length, 44100), src = off.createBufferSource(), an = newAnalyser(off);
   src.buffer = song;
   src.connect(an).connect(off.destination);
@@ -17,7 +17,7 @@ export async function check() {
     if (t > song.duration - 0.05) return;
     off.suspend(t).then(() => {
       an.getByteFrequencyData(new Uint8Array(blood.memory.buffer, spec, 1024));
-      blood.vis_hear(state, 2364, spec, 1024, dt);
+      blood.vis_hear(state, 2401, spec, 1024, dt);
       const s = new Float32Array(blood.memory.buffer, state, 16);
       // Drums in a quiet part are ignored by the page, so they are ignored here.
       if (s[0] && s[4]) got.kick.push(t);
@@ -47,8 +47,8 @@ export async function check() {
 export async function forms() {
   return Object.fromEntries(await Promise.all(TRACKS.map(async name => {
     const song = await tracks([name], 14), blood = (await WebAssembly.instantiateStreaming(fetch('vis.wasm'))).instance.exports;
-    const state = blood.blood_alloc(2364 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0;
-    new Uint8Array(blood.memory.buffer, state, 2364 * 4).fill(0);
+    const state = blood.blood_alloc(2401 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0;
+    new Uint8Array(blood.memory.buffer, state, 2401 * 4).fill(0);
     const off = new OfflineAudioContext(song.numberOfChannels, song.length, 44100), src = off.createBufferSource(), an = newAnalyser(off), dt = 1 / 60;
     src.buffer = song;
     src.connect(an).connect(off.destination);
@@ -61,10 +61,10 @@ export async function forms() {
       if (i * dt > 12) return;
       off.suspend(i * dt).then(() => {
         an.getByteFrequencyData(new Uint8Array(blood.memory.buffer, spec, 1024));
-        blood.vis_hear(state, 2364, spec, 1024, dt);
+        blood.vis_hear(state, 2401, spec, 1024, dt);
         an.fine.getByteFrequencyData(new Uint8Array(blood.memory.buffer, fine, 1024));
         an.side.getByteFrequencyData(new Uint8Array(blood.memory.buffer, side, 1024));
-        blood.vis_lead(state, 2364, fine, 1024, side, 1024, dt);
+        blood.vis_lead(state, 2401, fine, 1024, side, 1024, dt);
         if (i * dt > 5) { new Float32Array(blood.memory.buffer, state + 36 * 4, 12).forEach((v, k) => sum[k] += v); n++; }
         const all = new Float32Array(blood.memory.buffer, state, 64);
         for (const [k, slot] of [['NOTE', 48], ['CHORD', 50], ['GAP', 52], ['BEAT', 54], ['HAT', 2]]) count[k] += all[slot];
@@ -158,8 +158,8 @@ export async function film(names, each = 14, from = 4, sung = []) {
 export async function dense(volumes = [1, 0.25, 0.05]) {
   return Object.fromEntries(await Promise.all(volumes.map(async volume => {
     const { song, want } = await denseSong(volume), blood = (await WebAssembly.instantiateStreaming(fetch('vis.wasm', { cache: 'no-store' }))).instance.exports;
-    const state = blood.blood_alloc(2364 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0, dt = 1 / 60;
-    new Uint8Array(blood.memory.buffer, state, 2364 * 4).fill(0);
+    const state = blood.blood_alloc(2401 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0, dt = 1 / 60;
+    new Uint8Array(blood.memory.buffer, state, 2401 * 4).fill(0);
     const off = new OfflineAudioContext(song.numberOfChannels, song.length, 44100), src = off.createBufferSource(), an = newAnalyser(off);
     src.buffer = song;
     src.connect(an).connect(off.destination);
@@ -172,10 +172,10 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
       if (i * dt > song.duration - 0.1) return;
       off.suspend(i * dt).then(() => {
         an.getByteFrequencyData(new Uint8Array(blood.memory.buffer, spec, 1024));
-        blood.vis_hear(state, 2364, spec, 1024, dt);
+        blood.vis_hear(state, 2401, spec, 1024, dt);
         an.fine.getByteFrequencyData(new Uint8Array(blood.memory.buffer, fine, 1024));
         an.side.getByteFrequencyData(new Uint8Array(blood.memory.buffer, side, 1024));
-        blood.vis_lead(state, 2364, fine, 1024, side, 1024, dt);
+        blood.vis_lead(state, 2401, fine, 1024, side, 1024, dt);
         const s = new Float32Array(blood.memory.buffer, state, 64);
         // Is the lead where it should be? The fine ear hears about a tenth of a second late.
         const [, f] = want.line.findLast(([t]) => t <= i * dt - 0.12) ?? [];
@@ -222,8 +222,8 @@ export async function lyrics() {
 export async function voice(guitars = 0.5) {
   const run = async singing => {
     const { song, line } = await sungSong(singing, guitars), blood = (await WebAssembly.instantiateStreaming(fetch('vis.wasm', { cache: 'no-store' }))).instance.exports, dt = 1 / 60;
-    const state = blood.blood_alloc(2364 * 4, 16) >>> 0, fine = blood.blood_alloc(1024, 16) >>> 0, side = blood.blood_alloc(1024, 16) >>> 0;
-    new Uint8Array(blood.memory.buffer, state, 2364 * 4).fill(0);
+    const state = blood.blood_alloc(2401 * 4, 16) >>> 0, fine = blood.blood_alloc(1024, 16) >>> 0, side = blood.blood_alloc(1024, 16) >>> 0;
+    new Uint8Array(blood.memory.buffer, state, 2401 * 4).fill(0);
     const off = new OfflineAudioContext(2, song.length, 44100), src = new AudioBufferSourceNode(off, { buffer: song }), an = newAnalyser(off), got = [];
     src.connect(an).connect(off.destination);
     src.start();
@@ -232,7 +232,7 @@ export async function voice(guitars = 0.5) {
       off.suspend(i * dt).then(() => {
         an.fine.getByteFrequencyData(new Uint8Array(blood.memory.buffer, fine, 1024));
         an.side.getByteFrequencyData(new Uint8Array(blood.memory.buffer, side, 1024));
-        blood.vis_lead(state, 2364, fine, 1024, side, 1024, dt);
+        blood.vis_lead(state, 2401, fine, 1024, side, 1024, dt);
         const s = new Float32Array(blood.memory.buffer, state, 64);
         got.push({ t: i * dt, voice: s[25], shift: s[26], strain: s[27], line: s[10], moved: s[11], hz: 30 * 44100 / 8192 * 2 ** (s[49] * 3.5) });
         step(i + 1);
@@ -268,8 +268,8 @@ export async function forceSong() {
 
 /** How heavy each hit in it reads, and how much picking is heard each second. */
 export async function force() {
-  const song = await forceSong(), blood = (await WebAssembly.instantiateStreaming(fetch('vis.wasm', { cache: 'no-store' }))).instance.exports, state = blood.blood_alloc(2364 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0;
-  new Uint8Array(blood.memory.buffer, state, 2364 * 4).fill(0);
+  const song = await forceSong(), blood = (await WebAssembly.instantiateStreaming(fetch('vis.wasm', { cache: 'no-store' }))).instance.exports, state = blood.blood_alloc(2401 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0;
+  new Uint8Array(blood.memory.buffer, state, 2401 * 4).fill(0);
   const ear = new OfflineAudioContext(1, song.length, 44100), src = new AudioBufferSourceNode(ear, { buffer: song }), an = newAnalyser(ear), hits = [], picking = [];
   src.connect(an).connect(ear.destination);
   src.start();
@@ -277,7 +277,7 @@ export async function force() {
     if (i / 60 > 19.8) return;
     ear.suspend(i / 60).then(() => {
       an.getByteFrequencyData(new Uint8Array(blood.memory.buffer, spec, 1024));
-      blood.vis_hear(state, 2364, spec, 1024, 1 / 60);
+      blood.vis_hear(state, 2401, spec, 1024, 1 / 60);
       const s = new Float32Array(blood.memory.buffer, state, 64);
       if (s[32]) { if (!hits.length || i / 60 - hits.at(-1)[0] > 0.12) hits.push([i / 60, 0]); hits.at(-1)[1] = Math.max(hits.at(-1)[1], s[32]); }
       if (i % 60 === 0) picking.push(+s[33].toFixed(1));
@@ -294,8 +294,8 @@ export async function force() {
 /** Singing heard as drums, and drums heard as singing: the same song with only one of them. */
 export async function mixups() {
   const run = async (singing, guitars, drums) => {
-    const { song } = await sungSong(singing, guitars, drums), blood = (await WebAssembly.instantiateStreaming(fetch('vis.wasm', { cache: 'no-store' }))).instance.exports, [state, spec, fine, side] = [2364 * 4, 1024, 1024, 1024].map(n => blood.blood_alloc(n, 16) >>> 0);
-    new Uint8Array(blood.memory.buffer, state, 2364 * 4).fill(0);
+    const { song } = await sungSong(singing, guitars, drums), blood = (await WebAssembly.instantiateStreaming(fetch('vis.wasm', { cache: 'no-store' }))).instance.exports, [state, spec, fine, side] = [2401 * 4, 1024, 1024, 1024].map(n => blood.blood_alloc(n, 16) >>> 0);
+    new Uint8Array(blood.memory.buffer, state, 2401 * 4).fill(0);
     const off = new OfflineAudioContext(2, song.length, 44100), src = new AudioBufferSourceNode(off, { buffer: song }), an = newAnalyser(off), got = { kick: 0, snare: 0, hat: 0, big: 0, lines: 0, moved: 0, voice: 0 };
     let n = 0, was = 0;
     src.connect(an).connect(off.destination);
@@ -304,8 +304,8 @@ export async function mixups() {
       if (i / 60 > song.duration - 0.1) return;
       off.suspend(i / 60).then(() => {
         for (const [ear, at] of [[an, spec], [an.fine, fine], [an.side, side]]) ear.getByteFrequencyData(new Uint8Array(blood.memory.buffer, at, 1024));
-        blood.vis_hear(state, 2364, spec, 1024, 1 / 60);
-        blood.vis_lead(state, 2364, fine, 1024, side, 1024, 1 / 60);
+        blood.vis_hear(state, 2401, spec, 1024, 1 / 60);
+        blood.vis_lead(state, 2401, fine, 1024, side, 1024, 1 / 60);
         const s = new Float32Array(blood.memory.buffer, state, 64);
         got.kick += s[0]; got.snare += s[1]; got.hat += s[2]; got.lines += s[10]; got.moved += s[11]; got.voice += s[25]; n++;
         if (s[32] > 0.6 && was <= 0.6) got.big++;
@@ -342,8 +342,8 @@ export async function grooveSong() {
 
 /** When the drums ask for a change of scene in a song: 1 a fill, 2 the kick is back or doubled, 3 it left. */
 export async function scenes(song) {
-  const blood = (await WebAssembly.instantiateStreaming(fetch('vis.wasm', { cache: 'no-store' }))).instance.exports, state = blood.blood_alloc(2364 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0;
-  new Uint8Array(blood.memory.buffer, state, 2364 * 4).fill(0);
+  const blood = (await WebAssembly.instantiateStreaming(fetch('vis.wasm', { cache: 'no-store' }))).instance.exports, state = blood.blood_alloc(2401 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0;
+  new Uint8Array(blood.memory.buffer, state, 2401 * 4).fill(0);
   const off = new OfflineAudioContext(song.numberOfChannels, song.length, 44100), src = new AudioBufferSourceNode(off, { buffer: song }), an = newAnalyser(off), found = [];
   src.connect(an).connect(off.destination);
   src.start();
@@ -351,7 +351,7 @@ export async function scenes(song) {
     if (i / 60 > song.duration - 0.1) return;
     off.suspend(i / 60).then(() => {
       an.getByteFrequencyData(new Uint8Array(blood.memory.buffer, spec, 1024));
-      blood.vis_hear(state, 2364, spec, 1024, 1 / 60);
+      blood.vis_hear(state, 2401, spec, 1024, 1 / 60);
       const said = new Float32Array(blood.memory.buffer, state, 64)[34];
       if (said) found.push((i / 60).toFixed(1) + ['', ' fill', ' back', ' left'][said]);
       step(i + 1);
@@ -391,8 +391,8 @@ async function chorusSong(louder) {
 }
 /** A verse that turns into a much brighter, fuller chorus at 10 s, back at 18, open again at 24: every step Blood takes, and when. */
 export async function jumps(wasm = 'vis.wasm', louder = 14) {
-  const song = await chorusSong(louder), blood = (await WebAssembly.instantiateStreaming(fetch(wasm, { cache: 'no-store' }))).instance.exports, state = blood.blood_alloc(2364 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0;
-  new Uint8Array(blood.memory.buffer, state, 2364 * 4).fill(0);
+  const song = await chorusSong(louder), blood = (await WebAssembly.instantiateStreaming(fetch(wasm, { cache: 'no-store' }))).instance.exports, state = blood.blood_alloc(2401 * 4, 16) >>> 0, spec = blood.blood_alloc(1024, 16) >>> 0;
+  new Uint8Array(blood.memory.buffer, state, 2401 * 4).fill(0);
   const off = new OfflineAudioContext(1, song.length, 44100), src = new AudioBufferSourceNode(off, { buffer: song }), an = newAnalyser(off), steps = [];
   src.connect(an).connect(off.destination);
   src.start();
@@ -402,7 +402,7 @@ export async function jumps(wasm = 'vis.wasm', louder = 14) {
     if (t > song.duration - 0.1) return;
     off.suspend(t).then(() => {
       an.getByteFrequencyData(new Uint8Array(blood.memory.buffer, spec, 1024));
-      blood.vis_hear(state, 2364, spec, 1024, 1 / 60);
+      blood.vis_hear(state, 2401, spec, 1024, 1 / 60);
       const s = new Float32Array(blood.memory.buffer, state, 64);
       if (s[13] !== was) steps.push(`${t.toFixed(2)} step ${was = s[13]} (${s[43].toFixed(2)})`);
       step(i + 1);
@@ -420,8 +420,8 @@ export async function repeats(kind = 'dense', wasm = 'vis.wasm') {
   const from = whole.getChannelData(0), to = song.getChannelData(0);
   to.set(from.subarray(0, start));
   for (let r = 0; r < rounds; r++) to.set(from.subarray(start, start + piece), start + r * piece);
-  const blood = (await WebAssembly.instantiateStreaming(fetch(wasm, { cache: 'no-store' }))).instance.exports, [state, spec, fine, side] = [2364 * 4, 1024, 1024, 1024].map(n => blood.blood_alloc(n, 16) >>> 0), names = { 0: 'kick', 1: 'snare', 2: 'hat', 21: 'riff', 48: 'note', 50: 'chord', 10: 'line', 11: 'moved', 34: 'scene', 5: 'drop' }, seen = {}, big = [], tiers = [];
-  new Uint8Array(blood.memory.buffer, state, 2364 * 4).fill(0);
+  const blood = (await WebAssembly.instantiateStreaming(fetch(wasm, { cache: 'no-store' }))).instance.exports, [state, spec, fine, side] = [2401 * 4, 1024, 1024, 1024].map(n => blood.blood_alloc(n, 16) >>> 0), names = { 0: 'kick', 1: 'snare', 2: 'hat', 21: 'riff', 48: 'note', 50: 'chord', 10: 'line', 11: 'moved', 34: 'scene', 5: 'drop' }, seen = {}, big = [], tiers = [];
+  new Uint8Array(blood.memory.buffer, state, 2401 * 4).fill(0);
   const off = new OfflineAudioContext(1, song.length, rate), src = new AudioBufferSourceNode(off, { buffer: song }), an = newAnalyser(off);
   src.connect(an).connect(off.destination);
   src.start();
@@ -430,10 +430,10 @@ export async function repeats(kind = 'dense', wasm = 'vis.wasm') {
     if (t > song.duration - 0.05) return;
     off.suspend(t).then(() => {
       an.getByteFrequencyData(new Uint8Array(blood.memory.buffer, spec, 1024));
-      blood.vis_hear(state, 2364, spec, 1024, 1 / 60);
+      blood.vis_hear(state, 2401, spec, 1024, 1 / 60);
       an.fine.getByteFrequencyData(new Uint8Array(blood.memory.buffer, fine, 1024));
       an.side.getByteFrequencyData(new Uint8Array(blood.memory.buffer, side, 1024));
-      blood.vis_lead(state, 2364, fine, 1024, side, 1024, 1 / 60);
+      blood.vis_lead(state, 2401, fine, 1024, side, 1024, 1 / 60);
       const s = new Float32Array(blood.memory.buffer, state, 64), r = Math.floor((t - 4.02) / 6.4), at = t - 4 - r * 6.4;
       if (r >= 0) {
         for (const [k, n] of Object.entries(names)) if (s[k]) ((seen[n] ??= Array.from({ length: rounds }, () => []))[r] ??= []).push(+at.toFixed(2));
@@ -475,4 +475,80 @@ export async function choruses(sing = 6.4, shout = 12.8) {
   for (const x of form.scenes) { const t = x.at - zero, r = Math.floor(t / round); if (t > 0 && r < 3) rounds[r].push({ at: +(t - r * round).toFixed(1), look: [x.tier, x.shape, x.shots, x.inks.slice(0, 3).map(v => Math.round(v * 9)).join('')].join('.') + (x.again ? '*' : '') }); }
   const same = (a, b) => a.filter(x => b.some(y => Math.abs(x.at - y.at) < 0.3 && x.look.replace('*', '') === y.look.replace('*', ''))).length + ' of ' + a.length;
   return { rounds: rounds.map(r => r.map(x => x.at + ' ' + x.look).join('  ')), secondLikeFirst: same(rounds[1], rounds[0]), thirdLikeSecond: same(rounds[2], rounds[1]) };
+}
+
+/** Six seconds each: what is played there. The guitars are made equally loud, so only the sound of them differs. */
+export const HEART = ['soft singing', 'high but gentle', 'all out', 'full band, plain singing', 'soft again', 'clean guitar', 'overdrive', 'rasping voice'];
+export async function heartSong() {
+  const rate = 44100, each = 6, off = new OfflineAudioContext(2, rate * each * HEART.length, rate), out = new DynamicsCompressorNode(off, { threshold: -14, ratio: 4 }), noise = off.createBuffer(1, rate, rate), nd = noise.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  out.connect(off.destination);
+  const sing = (part, notes, loud, push, rasp = 0) => notes.forEach((f, i) => {
+    const long = each / notes.length, t = part * each + i * long, end = t + long - 0.15, o = new OscillatorNode(off, { type: 'sawtooth', frequency: f }), v = new OscillatorNode(off, { frequency: 5.5 }), g = new GainNode(off, { gain: 0 });
+    v.connect(new GainNode(off, { gain: f * 0.008 })).connect(o.frequency);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + 0.05); g.gain.setValueAtTime(loud, end - 0.08); g.gain.linearRampToValueAtTime(0, end);
+    // A rasp shakes the voice at an uneven rate far too fast to be vibrato.
+    const shake = new GainNode(off, { gain: 1 });
+    if (rasp) { const n = new AudioBufferSourceNode(off, { buffer: noise, loop: true }); n.connect(new BiquadFilterNode(off, { type: 'lowpass', frequency: 120 })).connect(new GainNode(off, { gain: rasp * 9 })).connect(shake.gain); n.start(t); n.stop(end); }
+    o.connect(shake);
+    for (const [hz, gain] of [[700, 1], [1200, 0.6 + push], [2800, 0.25 + push * 1.5]]) shake.connect(new BiquadFilterNode(off, { type: 'bandpass', frequency: hz, Q: 3 })).connect(new GainNode(off, { gain })).connect(g);
+    g.connect(out); o.start(t); v.start(t); o.stop(end); v.stop(end);
+  });
+  // The guitar on its own first, to bring clean and overdriven to the same loudness.
+  const guitar = async (drive, loud) => {
+    const o = new OfflineAudioContext(2, rate * each, rate);
+    for (const pan of [-1, 1]) {
+      const w = new WaveShaperNode(o, { curve: Float32Array.from({ length: 2049 }, (_, i) => drive ? Math.tanh((i / 1024 - 1) * drive) : i / 1024 - 1) });
+      w.connect(new BiquadFilterNode(o, { type: 'lowpass', frequency: 5500 })).connect(new StereoPannerNode(o, { pan: pan * 0.8 })).connect(o.destination);
+      for (let i = 0; i < each * 2; i++) for (const n of [0, 7, 12, 16]) { const x = new OscillatorNode(o, { type: 'triangle', frequency: 110 * 2 ** ((n + [0, -4, 3, -2][i >> 2 & 3]) / 12), detune: pan * 7 + n }), g = new GainNode(o); g.gain.setValueAtTime(0.3, i / 2); g.gain.exponentialRampToValueAtTime(0.05, i / 2 + 0.45); x.connect(g).connect(w); x.start(i / 2); x.stop(i / 2 + 0.46); }
+    }
+    const b = await o.startRendering(), size = Math.sqrt(b.getChannelData(0).reduce((a, x) => a + x * x, 0) / b.length);
+    for (const c of [0, 1]) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= loud / size; }
+    return b;
+  };
+  const [clean, dirty] = await Promise.all([guitar(0, 0.22), guitar(40, 0.22)]);
+  const play = (buffer, part, gain = 1) => { const n = new AudioBufferSourceNode(off, { buffer }); n.connect(new GainNode(off, { gain })).connect(out); n.start(part * each); };
+  const drums = (part, loud) => { for (let i = 0; i < each * 2; i++) {
+    const t = part * each + i / 2, k = new OscillatorNode(off, { frequency: 150 }), g = new GainNode(off);
+    k.frequency.exponentialRampToValueAtTime(45, t + 0.1); g.gain.setValueAtTime(loud, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25); k.connect(g).connect(out); k.start(t); k.stop(t + 0.3);
+    if (i % 2) { const n = new AudioBufferSourceNode(off, { buffer: noise }), e = new GainNode(off); e.gain.setValueAtTime(loud * 0.6, t); e.gain.exponentialRampToValueAtTime(0.001, t + 0.15); n.connect(e).connect(out); n.start(t, 0, 0.2); }
+  } };
+  const plain = [262, 294, 330, 294];
+  sing(0, plain, 0.3, 0); sing(1, [440, 494, 523, 494], 0.3, 0); sing(2, [440, 494, 523, 587], 0.75, 1); sing(3, plain, 0.4, 0); sing(4, plain, 0.3, 0); sing(7, [440, 494, 523, 494], 0.55, 0.6, 1);
+  for (const p of [0, 1, 2, 4, 7]) play(clean, p, 0.4);
+  for (const p of [0, 1, 2, 4, 5, 6, 7]) drums(p, 0.25);
+  drums(3, 0.9); play(dirty, 3, 1.3); play(clean, 5); play(dirty, 6);
+  return off.startRendering();
+}
+
+/** What Blood makes of each part: the steps it was on, then the average of a few measures over its last 4 s. `more` adds measures of its own. */
+export async function heart(wasm = 'vis.wasm', song = null, each = 6, names = HEART, more = null) {
+  song ??= await heartSong();
+  const blood = (await WebAssembly.instantiateStreaming(fetch(wasm, { cache: 'no-store' }))).instance.exports, [state, spec, fine, side] = [2401 * 4, 1024, 1024, 1024].map(n => blood.blood_alloc(n, 16) >>> 0), off = new OfflineAudioContext(2, song.length, 44100), src = new AudioBufferSourceNode(off, { buffer: song }), an = newAnalyser(off), out = names.map(() => ({ steps: [], sum: {}, n: 0 }));
+  new Uint8Array(blood.memory.buffer, state, 2401 * 4).fill(0);
+  src.connect(an).connect(off.destination);
+  src.start();
+  const step = i => {
+    const t = i / 60;
+    if (t > song.duration - 0.05) return;
+    off.suspend(t).then(() => {
+      an.getByteFrequencyData(new Uint8Array(blood.memory.buffer, spec, 1024));
+      blood.vis_hear(state, 2401, spec, 1024, 1 / 60);
+      an.fine.getByteFrequencyData(new Uint8Array(blood.memory.buffer, fine, 1024));
+      an.side.getByteFrequencyData(new Uint8Array(blood.memory.buffer, side, 1024));
+      blood.vis_lead(state, 2401, fine, 1024, side, 1024, 1 / 60);
+      const s = new Float32Array(blood.memory.buffer, state, 2401), o = out[Math.floor(t / each)];
+      if (o.steps.at(-1) !== s[13]) o.steps.push(s[13]);
+      if (t % each > each / 3) {
+        o.n++;
+        const x = { power: s[43], voice: s[25], shift: s[26], strain: s[27], rich: s[20], full: s[36], ...more?.(s, new Uint8Array(blood.memory.buffer, spec, 1024), new Uint8Array(blood.memory.buffer, fine, 1024), new Uint8Array(blood.memory.buffer, side, 1024)) };
+        for (const [k, v] of Object.entries(x)) o.sum[k] = (o.sum[k] ?? 0) + v;
+      }
+      step(i + 1);
+      off.resume();
+    });
+  };
+  step(1);
+  await off.startRendering();
+  return Object.fromEntries(out.map((o, i) => [names[i], 'step ' + o.steps.join('>') + '  ' + Object.entries(o.sum).map(([k, v]) => k + ' ' + (v / o.n).toFixed(2)).join('  ')]));
 }

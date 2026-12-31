@@ -101,7 +101,13 @@ const PREV: u64 = 144
 /// Spectrum bins read per frame; the page's analyser must give at least this many.
 pub const BINS: u64 = 1024
 /// Floats the state buffer needs.
-pub const STATE: u64 = 2364
+pub const STATE: u64 = 2401
+/// How hard the singer is going, 0 to 1: pushed well past their usual tone, for more than a moment.
+pub const BELT: u64 = 2364
+/// How rough the sound is, 0 to 1: overdriven guitars and rasping voices fill the gaps between their overtones.
+pub const GRIT: u64 = 2365
+/// The quietest spot of 35 stretches between 1 and 4 kHz, rising slowly, so a drum's noise does not count.
+const GAPS: u64 = 2366
 /// 32 bands, each 0 to 1 within its own recent range, so they keep moving in a loud mix.
 pub const BANDS: u64 = 1168
 pub const BAND_COUNT: u64 = 32
@@ -505,6 +511,7 @@ pub fn lead(mut s: [f32], fine: [u8], side: [u8], dt: f32) {
         }
     } else { s[HOLDS] = 0.0f32 }
     singer(mut s, fine, clear, best, at, dt)
+    grit(mut s, fine, dt)
     s[PHRASE] = 0.0f32
     s[MOVED] = 0.0f32
     s[MOVED_WAIT] = s[MOVED_WAIT] - dt
@@ -569,8 +576,34 @@ fn singer(mut s: [f32], fine: [u8], clear: [f32], best: u64, at: f32, dt: f32) {
     }
     let tilt: f32 = high / highs - low / lows
     if s[TILT] == 0.0f32 { s[TILT] = tilt }
-    ease(mut s, TILT, tilt, dt * 0.1f32)
+    // Learns a softer voice quickly and a harder one slowly, or a long chorus would become the usual.
+    ease(mut s, TILT, tilt, dt * (if tilt > s[TILT] { 0.03f32 } else { 0.15f32 }))
     ease(mut s, STRAIN, part(0.5f32 + (tilt - s[TILT]) / 60.0f32), std.f32.min(1.0f32, dt * 6.0f32))
+}
+
+/// Clean notes leave silence between their overtones. Overdrive and a rasp fill it, however loud the sound is.
+fn grit(mut s: [f32], fine: [u8], dt: f32) {
+    let shift: f32 = std.f32.max(-40.0f32, std.f32.min(35.0f32, 203.0f32 - s[KNOB]))
+    let sum: f32 = 0.0f32
+    for w: u64 in 0..35 {
+        let least: f32 = 255.0f32
+        for k: u64 in 0..16 { least = std.f32.min(least, fine[180 + w * 16 + k].to_f32()) }
+        s[GAPS + w] = std.f32.min(raise(least, shift), s[GAPS + w] + dt * 150.0f32)
+        sum += s[GAPS + w]
+    }
+    ease(mut s, GRIT, part((sum / 35.0f32 - 1.0f32) / 10.0f32), std.f32.min(1.0f32, dt * 4.0f32))
+    // The same test for a singer as for a new line: loud, and with a full stack of overtones.
+    // Brighter than their usual is not enough: a mild song's chorus is that too. Either the tone itself is harsh, on real songs
+    // about -52 in a shouted chorus and -64 in a mild one, or they push much harder and are the loudest thing there is,
+    // as over a quiet band. In a mild chorus the voice is about 18 below the loudest.
+    let tone: f32 = s[TILT] + (s[STRAIN] - 0.5f32) * 60.0f32
+    let over: f32 = s[VOICE_TOP] - (1.0f32 - s[VOICE]) * 70.0f32 - s[TOP]
+    let going: f32 = if s[VOICE] > 0.6f32 && s[RICH] > 0.35f32 {
+        std.f32.max(part((s[STRAIN] - 0.6f32) / 0.18f32) * part((tone + 64.0f32) / 14.0f32),
+            part((s[STRAIN] - 0.75f32) / 0.15f32) * part((over + 14.0f32) / 8.0f32))
+    } else { 0.0f32 }
+    // Quick to rise and slow to fall, so breaths between words do not end it.
+    ease(mut s, BELT, going, std.f32.min(1.0f32, dt * (if going > s[BELT] { 5.0f32 } else { 0.7f32 })))
 }
 
 fn nearby(clear: [f32], at: u64) -> f32 { std.f32.max(clear[at], std.f32.max(clear[at - 1], clear[at + 1])) }
@@ -687,7 +720,9 @@ fn power(mut s: [f32], spec: [u8], dt: f32) {
     if s[DROP] > 0.0f32 { s[RUSH] = 0.2f32 }
     // A mild song's drop is a mild one.
     s[RUSH] = std.f32.max(0.0f32, s[RUSH] - dt * 0.04f32)
-    let to: f32 = part(now + s[RUSH] * there * now * now)
+    // A singer giving everything or a wall of overdrive is intense however quiet the rest is. Both count less the louder it already is.
+    let heart: f32 = part(now + (0.4f32 * s[BELT] + 0.25f32 * s[GRIT]) * there * (1.0f32 - now * 0.6f32))
+    let to: f32 = part(heart + s[RUSH] * there * now * now)
     ease(mut s, POWER, to, std.f32.min(1.0f32, dt * (if to > s[POWER] { 1.6f32 } else { 0.9f32 })))
     // POWER is slow so that one hit is not a new part. When the music stays far off it, that is a new part, so it jumps.
     ease(mut s, QUICK, to, std.f32.min(1.0f32, dt * 6.0f32))

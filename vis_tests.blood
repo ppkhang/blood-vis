@@ -253,3 +253,18 @@ test "a louder part steps up within half a second, and one loud frame does not" 
     for _i: u64 in 0..30 { vis.listen(mut s, full, FRAME) }
     assert s[vis.TIER] > before
 }
+
+/// Plays a full stack of overtones whose gaps are `gap` strong, and returns how rough it counts as.
+fn rough(gap: u8) -> f32 {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    let fine: Vec<u8> = Vec.filled(vis.BINS, gap)
+    let side: Vec<u8> = Vec.filled(vis.BINS, 0u8)
+    for i: u64 in 1..12 { fine[i * 80] = 190u8 }
+    for _i: u64 in 0..240 { vis.lead(mut s, fine, side, FRAME) }
+    s[vis.GRIT]
+}
+
+test "sound between the overtones is grit, silence there is not" {
+    assert rough(0u8) == 0.0f32
+    assert rough(60u8) > 0.5f32
+}

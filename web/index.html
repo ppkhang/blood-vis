@@ -8,8 +8,8 @@
   canvas { display: block; }
   #bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px; display: flex; flex-wrap: wrap; gap: 8px;
     align-items: center; background: #0b0b0d; color: #fff; font: 700 15px/1.2 system-ui, sans-serif; transition: transform .15s; }
-  body.idle { cursor: none; }
-  body.idle #bar:not(:has(:focus-visible)) { transform: translateY(100%); }
+  body.idle:not(.reading) { cursor: none; }
+  body.idle:not(.reading) #bar:not(:has(:focus-visible)) { transform: translateY(100%); }
   button, .file { font: inherit; padding: 10px 14px; border: 0; background: #fff; color: #0b0b0d; cursor: pointer; }
   button:hover, .file:hover { background: #ffd400; }
   :focus-visible, .file:focus-within { outline: 3px solid #ffd400; outline-offset: 2px; }

@@ -179,7 +179,7 @@ async function lookUp(name, tag) {
   return { found: [...all.values()], down };
 }
 
-let era = 0, at = 0, model;
+let era = 0, at = 0, playing = true, model;
 /** What has been heard so far of a song that cannot be read ahead: its sound, and which tenths of a second are there. */
 let live = null;
 /** Reads one song. `song` is mono at 16 kHz. Starts where the music is, and does what was skipped last. With `live`, its length in seconds, the sound comes in while it plays. */
@@ -281,13 +281,13 @@ async function follow({ song, live: length, name, tag }) {
     }
     if (todo.length) await tell(false);
     // Well ahead: leave the processor to the picture.
-    if (t > at + 30) await wait((performance.now() - began) * 0.5);
+    if (playing && t > at + 30) await wait((performance.now() - began) * 0.5);
   }
   await looked;
   await tell(true);
 }
 onmessage = ({ data }) => {
-  if (data.at !== undefined) at = data.at;
+  if (data.at !== undefined) ({ at, playing } = data);
   if (data.hear && live) {
     const from = Math.round(data.from * RATE), skip = Math.max(0, -from), x = data.hear.subarray(skip, Math.max(skip, live.x.length - from));
     live.x.set(x, from + skip);

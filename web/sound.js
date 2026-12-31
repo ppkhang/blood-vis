@@ -38,6 +38,8 @@ export function stop() {
   $('stop').hidden = true;
   $('note').textContent = '';
   worker?.postMessage({ forget: true });
+  ready?.();
+  document.body.classList.remove('reading');
   song = tube = null;
   tap?.disconnect();
   tap = null;
@@ -68,9 +70,14 @@ async function playFile(file) {
   // An audio element can be wired up only once, so its node is kept.
   use(fileNode ??= ctx.createMediaElementSource(audio), true);
   song = file;
-  // A short wait, so the first words are known before they are sung.
-  await Promise.race([readAhead(), new Promise(r => setTimeout(r, 10000))]);
-  if (song === file) await audio.play();
+  // With lyrics on it starts when all of it was read, so they are right from the first word. The play button starts it sooner.
+  // The bar with the progress stays up meanwhile.
+  document.body.classList.add('reading');
+  await readAhead();
+  if (song === file) document.body.classList.remove('reading');
+  if (song !== file || !audio.paused || audio.currentTime) return;
+  // Some browsers no longer let a page start sound by itself after a wait.
+  await audio.play().catch(e => { if (song !== file) return; if (e.name !== 'NotAllowedError') throw e; $('note').textContent = 'Ready. Press play.'; });
 }
 
 async function capture(ask) {
@@ -152,7 +159,9 @@ export function news({ sheet, guess, from, deaf, done, read, plan, online, tried
   if (deaf) return `${why} The speech model is not installed either.`;
   return why + (done && !plan.length ? ' No Japanese singing heard either.' : ` Showing what I hear${live ? ', a bit late' : ''}.`) + part;
 }
-let worker, onPlan, ready, say = () => {}, shown = [];
+/** Ends the wait for a file to be read. */
+let ready;
+let worker, onPlan, say = () => {}, shown = [];
 /** Where the song is right now, in seconds, or null when that is not known. */
 export const songTime = () => song ? $('audio').currentTime : tube ? tube.clock() : null;
 /** Turns lyrics on or off. `take` gets the words to show, `tell` gets news about it. */
@@ -162,6 +171,7 @@ export function lyrics(on, take, tell) {
   if (on) { ear(); return readAhead(); }
   worker?.terminate();
   worker = null;
+  ready?.();
   say('');
 }
 function ear() {
@@ -169,16 +179,17 @@ function ear() {
   const made = worker = new Worker(new URL('./listen.js', import.meta.url), { type: 'module' });
   made.onmessage = ({ data }) => {
     if (made !== worker || !(song || tube)) return;
-    ready?.();
+    if (data.done || data.error) ready?.();
     if (data.error) return say(`Lyrics stopped: ${data.error}`);
     shown = tube ? keep(shown, data.plan, tube.clock()) : data.plan;
     onPlan?.(shown);
-    say(news(data, !!tube));
+    const waits = song && !data.done && $('audio').paused && !$('audio').currentTime;
+    say(news(data, !!tube) + (waits ? ' The song starts when it is all read. Press play to start now.' : ''));
   };
   made.onerror = e => { if (made === worker) { ready?.(); say(`Lyrics could not start: ${e.message ?? 'the page could not load the reader'}`, true); } };
   made.postMessage({ warm: true });
 }
-/** Hands the whole file to the lyrics ear, and is done once the first part was read. YouTube cannot be read ahead, so there the ear listens along. */
+/** Hands the whole file to the lyrics ear, and is done once all of it was read. YouTube cannot be read ahead, so there the ear listens along. */
 async function readAhead() {
   if (!onPlan) return;
   if (tube?.long) {
@@ -202,11 +213,12 @@ async function readAhead() {
     if (mine !== song || !onPlan) return;
     ear();
     const first = new Promise(r => { ready = r; });
-    worker.postMessage({ song: x, name: mine.name, tag, at: $('audio').currentTime }, [x.buffer]);
+    worker.postMessage({ song: x, name: mine.name, tag, at: $('audio').currentTime, playing: !$('audio').paused }, [x.buffer]);
     await first;
   } catch (e) { if (mine === song) say(`Lyrics could not read this file: ${e.message}`); }
 }
-$('audio').addEventListener('timeupdate', () => { if (song) worker?.postMessage({ at: $('audio').currentTime }); });
+$('audio').addEventListener('play', () => document.body.classList.remove('reading'));
+$('audio').addEventListener('timeupdate', () => { if (song) worker?.postMessage({ at: $('audio').currentTime, playing: !$('audio').paused }); });
 const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
 
 /** A made-up song whose drums check.js knows exactly: quiet, verse, build, loud. */

@@ -1,0 +1,231 @@
+// Where the sound comes from. Everything ends up in one analyser that vis.js reads.
+const $ = id => document.getElementById(id);
+let ctx, source, stream;
+export let analyser = null;
+
+/** The ear. `fine` is a second one with four times the detail and four times the delay, for following the lead line. */
+export const newAnalyser = on => {
+  const ears = [2048, 8192].map(fftSize => new AnalyserNode(on, { fftSize, smoothingTimeConstant: 0, minDecibels: -85, maxDecibels: -15 }));
+  ears[0].connect(ears[1]);
+  return Object.assign(ears[0], { fine: ears[1] });
+};
+
+async function open() {
+  if (!ctx) {
+    ctx = new AudioContext();
+    analyser = newAnalyser(ctx);
+  }
+  await ctx.resume();
+}
+
+export function stop() {
+  $('audio').pause();
+  $('audio').hidden = true;
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null;
+  if (source && source !== fileNode) source.stop?.();
+  source?.disconnect();
+  source = null;
+  analyser?.disconnect();
+  $('stop').hidden = true;
+  $('note').textContent = '';
+}
+
+/** `heard` is false for a mic or the PC's own sound, which would echo if played back. */
+function use(node, heard) {
+  source = node;
+  node.connect(analyser);
+  // stop() unplugs everything the analyser feeds, so it is all plugged back in here.
+  analyser.connect(analyser.fine);
+  if (tap) analyser.connect(tap);
+  worker?.postMessage({ forget: true });
+  if (heard) analyser.connect(ctx.destination);
+  $('stop').hidden = false;
+}
+
+let fileNode, url;
+async function playFile(file) {
+  await open();
+  stop();
+  if (url) URL.revokeObjectURL(url);
+  const audio = $('audio');
+  audio.src = url = URL.createObjectURL(file);
+  audio.hidden = false;
+  // An audio element can be wired up only once, so its node is kept.
+  use(fileNode ??= ctx.createMediaElementSource(audio), true);
+  await audio.play();
+}
+
+async function capture(ask) {
+  await open();
+  const got = await ask();
+  stop();
+  stream = got;
+  if (!stream.getAudioTracks().length) {
+    stop();
+    throw new Error('No sound was shared. Try again and turn on "Also share audio".');
+  }
+  stream.getAudioTracks()[0].onended = stop;
+  use(ctx.createMediaStreamSource(stream), false);
+}
+
+let tap, worker;
+/** Turns the lyrics ear on or off. `hear` gets what it reads, `say` gets news about it. */
+export async function lyrics(on, hear, say) {
+  worker?.terminate();
+  tap?.disconnect();
+  worker = tap = null;
+  if (!on) return say('');
+  say('Loading the lyrics model...');
+  await open();
+  await ctx.audioWorklet.addModule('tap.js');
+  // Turned down to nothing: it only has to be plugged in to be fed.
+  tap = new AudioWorkletNode(ctx, 'tap');
+  tap.connect(new GainNode(ctx, { gain: 0 })).connect(ctx.destination);
+  if (source) analyser.connect(tap);
+  const { port1, port2 } = new MessageChannel();
+  tap.port.postMessage(port1, [port1]);
+  const mine = worker = new Worker(new URL('./listen.js', import.meta.url), { type: 'module' });
+  worker.onmessage = ({ data }) => { if (mine !== worker) return; if (data.heard) hear(data); else say(data.ready ? 'Lyrics on: Japanese singing only.' : `Lyrics could not start: ${data.error}`, !!data.error); };
+  worker.onerror = e => { if (mine === worker) say(`Lyrics could not start: ${e.message ?? 'the speech model is missing'}`, true); };
+  worker.postMessage({ port: port2, rate: ctx.sampleRate }, [port2]);
+}
+const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+
+/** A made-up song whose drums check.js knows exactly: quiet, verse, build, loud. */
+export async function demoSong() {
+  const beat = 60 / 150, off = new OfflineAudioContext(1, 44100 * beat * 90, 44100);
+  const noise = off.createBuffer(1, 44100, 44100), nd = noise.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const env = (t, v, d) => { const g = off.createGain(); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); g.connect(off.destination); return g; };
+  const tone = (t, type, f, v, d, f2) => { const o = off.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d * 0.4); o.connect(env(t, v, d)); o.start(t); o.stop(t + d); };
+  const hiss = (t, f, v, d) => { const n = off.createBufferSource(), b = off.createBiquadFilter(); n.buffer = noise; b.type = 'highpass'; b.frequency.value = f; n.connect(b).connect(env(t, v, d)); n.start(t, Math.random() * 0.5, d); };
+  const root = [55, 43.65, 65.41, 49], tune = [0, 3, 7, 10, 12, 10, 7, 3];
+  for (let i = 0; i < 90; i++) {
+    const t = i * beat, r = root[(i >> 2) % 4], part = i < 16 ? 0 : i < 40 ? 1 : i < 48 ? 2 : i < 84 ? 3 : 0;
+    const note = r * 4 * 2 ** (tune[(i * 3) % 8] / 12);
+    tone(t, 'triangle', note, 0.05, 0.5);
+    if (part === 1 || part === 3) {
+      if (part === 3 || i % 2 === 0) tone(t, 'sine', 170, 0.6, 0.28, 45);
+      if (i % 2) { hiss(t, 1500, 0.3, 0.16); tone(t, 'triangle', 190, 0.25, 0.12); }
+      hiss(t + beat / 2, 7000, 0.1, 0.05);
+    }
+    if (part === 2) for (let k = 0; k < (i < 44 ? 2 : 4); k++) hiss(t + k * beat / (i < 44 ? 2 : 4), 1500, 0.05 + (i - 40) * 0.025, 0.09);
+    if (part === 3) for (let k = 0; k < 4; k++) {
+      tone(t + k * beat / 4, 'sawtooth', r * (k === 3 ? 2 : 1), 0.16, beat / 4);
+      if (k % 2 === 0) tone(t + k * beat / 4, 'square', note * (k ? 1.5 : 2), 0.07, 0.18);
+    }
+  }
+  return off.startRendering();
+}
+
+/** Four made-up tracks as unlike each other as possible, in the order of Blood's four forms. */
+export const TRACKS = ['light', 'flower', 'machine', 'blade'];
+export async function tracks(names = TRACKS, each = 14) {
+  const off = new OfflineAudioContext(1, 44100 * each * names.length, 44100);
+  const noise = off.createBuffer(1, 44100, 44100), nd = noise.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const fuzz = off.createWaveShaper();
+  fuzz.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 14) * 0.3);
+  fuzz.connect(off.destination);
+  const env = (t, v, d, rise, to) => { const g = off.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + rise); g.gain.exponentialRampToValueAtTime(0.0001, t + d); g.connect(to ?? off.destination); return g; };
+  const tone = (t, type, f, v, d, { rise = 0.003, slide, wobble, to } = {}) => {
+    const o = off.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + 0.1);
+    if (wobble) for (let k = 0.3; k < d; k += 0.05) o.frequency.linearRampToValueAtTime(f * (1 + 0.012 * Math.sin(k * 34)), t + k);
+    o.connect(env(t, v, d, rise, to)); o.start(t); o.stop(t + d);
+  };
+  const hiss = (t, f, v, d) => { const n = off.createBufferSource(), b = off.createBiquadFilter(); n.buffer = noise; b.type = 'highpass'; b.frequency.value = f; n.connect(b).connect(env(t, v, d, 0.002)); n.start(t, Math.random() * 0.5, d); };
+  const note = n => 110 * 2 ** (n / 12);
+  const play = {
+    light(a) { for (let t = 0; t < each - 4; t += 3.5) { tone(a + t, 'sine', note(-12), 0.03, 4, { rise: 1.5 }); tone(a + t + 1, 'sine', note([24, 31, 27][t % 3 | 0]), 0.012, 3); } },
+    flower(a) {
+      const b = 0.7, tune = [12, 15, 19, 22, 19, 17, 15, 10];
+      for (let i = 0; i * b < each - 1.5; i++) {
+        if (i % 2 === 0) tone(a + i * b, 'triangle', note(tune[(i / 2) % 8] + 12), 0.16, b * 2.1, { rise: 0.12, wobble: true });
+        if (i % 4 === 0) for (const n of [0, 7, 15]) tone(a + i * b, 'triangle', note(n - (i % 8 ? 4 : 0)), 0.08, b * 4.2, { rise: 0.5 });
+        if (i % 4 === 0) tone(a + i * b, 'sine', 90, 0.25, 0.3, { slide: 45 });
+      }
+    },
+    machine(a) {
+      const b = 60 / 140, seq = [0, 12, 7, 12, 3, 15, 10, 12];
+      for (let i = 0; i * b / 4 < each - 0.5; i++) {
+        const t = a + i * b / 4;
+        if (i % 4 === 0) tone(t, 'sine', 170, 0.6, 0.2, { slide: 45 });
+        if (i % 4 === 2) hiss(t, 8000, 0.16, 0.04);
+        if (i % 8 === 4) hiss(t, 1800, 0.22, 0.09);
+        tone(t, 'square', note(seq[i % 8] + 12), 0.05, 0.07);
+      }
+    },
+    blade(a) {
+      const b = 60 / 180, riff = [0, 0, 3, 0, 5, 0, 6, 5];
+      for (let i = 0; i * b / 2 < each - 0.4; i++) {
+        const t = a + i * b / 2, n = riff[(i >> 1) % 8] - 12;
+        for (const k of [0, 7, 12]) tone(t, 'sawtooth', note(n + k), 0.3, b / 2, { to: fuzz });
+        if (i % 4 !== 2) tone(t, 'sine', 180, 0.6, 0.15, { slide: 50 });
+        if (i % 4 === 2) hiss(t, 1200, 0.45, 0.16);
+        if (i % 2 === 0) hiss(t, 5000, 0.14, 0.12);
+      }
+    },
+  };
+  names.forEach((n, i) => play[n](i * each));
+  return off.startRendering();
+}
+
+/** A dense, squashed rock mix like a real master, and when every hit in it lands. `volume` is 0 to 1. */
+export async function denseSong(volume = 1, length = 20) {
+  const off = new OfflineAudioContext(1, 44100 * length, 44100), noise = off.createBuffer(1, 44100, 44100), nd = noise.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const shape = (drive, gain) => { const w = off.createWaveShaper(); w.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh((i / 1024 - 1) * drive) * gain); return w; };
+  const squash = new DynamicsCompressorNode(off, { threshold: -24, ratio: 8, attack: 0.003, release: 0.12 }), clip = shape(3, 0.95), out = new GainNode(off, { gain: volume });
+  squash.connect(clip).connect(out).connect(off.destination);
+  const guitars = shape(12, 0.22);
+  guitars.connect(squash);
+  const env = (t, v, d, rise = 0.002, to = squash) => { const g = off.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + rise); g.gain.exponentialRampToValueAtTime(v * 0.6, t + d * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + d); g.connect(to); return g; };
+  const tone = (t, type, f, v, d, { rise, slide, to } = {}) => { const o = off.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + 0.08); o.connect(env(t, v, d, rise, to)); o.start(t); o.stop(t + d); };
+  const hiss = (t, f, v, d) => { const n = off.createBufferSource(), b = off.createBiquadFilter(); n.buffer = noise; b.type = 'highpass'; b.frequency.value = f; n.connect(b).connect(env(t, v, d)); n.start(t, Math.random() * 0.5, d); };
+  const hz = n => 110 * 2 ** (n / 12), b = 60 / 150, want = { kick: [], snare: [], hat: [], bass: [], strum: [], note: [], chord: [], line: [] };
+  const roots = [-3, 1, -5, -1], sung = [12, 15, 17, 15, 19, 17, 15, 10, 12, 19, 22, 20];
+  for (let i = 0; i * b / 2 < length - 0.5; i++) {
+    const t = i * b / 2, root = roots[(i >> 4) % 4];
+    if (i % 16 === 0) { want.chord.push(t); for (const k of [0, 7, 12, 19]) tone(t, 'sawtooth', hz(root + k), 0.3, b * 8, { to: guitars }); }
+    tone(t, 'sawtooth', hz(root - 12), 0.3, b / 2 * 0.6);
+    // A guitar stab between the drums.
+    if (i % 8 === 5) { want.strum.push(t); for (const k of [12, 19, 24]) tone(t, 'sawtooth', hz(root + k), 0.35, b / 2); }
+    if (![0, 3, 4, 6].includes(i % 8)) want.bass.push(t);
+    else { want.kick.push(t); tone(t, 'sine', 160, 0.9, 0.16, { slide: 48 }); hiss(t, 3000, 0.05, 0.01); }
+    if (i % 4 === 2) { want.snare.push(t); hiss(t, 1300, 0.5, 0.15); tone(t, 'triangle', 200, 0.4, 0.1); }
+    want.hat.push(t);
+    hiss(t, 7500, 0.16, 0.05);
+    if (i % 3 === 0) { want.note.push(t); want.line.push([t, hz(sung[(i / 3) % 12] + 12)]); tone(t, 'sawtooth', hz(sung[(i / 3) % 12] + 12), 0.2, b * 1.4, { rise: 0.02 }); tone(t, 'sine', hz(sung[(i / 3) % 12] + 12), 0.25, b * 1.4, { rise: 0.02 }); }
+  }
+  return { song: await off.startRendering(), want };
+}
+
+async function demo() {
+  await open();
+  const song = await tracks(['light', 'flower', 'blade', 'machine'], 14);
+  stop();
+  const loop = ctx.createBufferSource();
+  loop.buffer = song;
+  loop.loop = true;
+  use(loop, true);
+  loop.start();
+}
+
+const guard = fn => async (...a) => {
+  try { await fn(...a); } catch (e) {
+    $('note').textContent = e.name === 'NotAllowedError' ? 'Permission was not given, so there is nothing to listen to.' : e.message;
+  }
+};
+$('file').onchange = guard(async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await playFile(f); });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', guard(async e => { e.preventDefault(); if (e.dataTransfer.files[0]) await playFile(e.dataTransfer.files[0]); }));
+// Browsers only share sound together with a picture, so the video is asked for and ignored.
+$('pc').onclick = guard(() => capture(() => navigator.mediaDevices.getDisplayMedia({ video: true, audio: RAW, systemAudio: 'include' })));
+$('mic').onclick = guard(() => capture(() => navigator.mediaDevices.getUserMedia({ audio: RAW })));
+$('demo').onclick = guard(demo);
+$('stop').onclick = stop;
+$('full').onclick = guard(() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());

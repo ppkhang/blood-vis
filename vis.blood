@@ -1,74 +1,554 @@
 namespace vis
 
-/// Floats per particle: x, y, vx, vy.
-pub const STRIDE: u64 = 4
+// The page owns one `[f32]` buffer that carries everything the listener remembers between frames.
+// The first slots are what the page reads back; index.html uses the same numbers.
+pub const KICK: u64 = 0
+pub const SNARE: u64 = 1
+pub const HAT: u64 = 2
+pub const LEVEL: u64 = 3
+/// 0 quiet, 1 verse, 2 loud.
+pub const SECTION: u64 = 4
+/// 1 on the single frame where the song breaks into a loud part, or a loud part surges.
+pub const DROP: u64 = 5
+/// Seconds since the section last changed.
+pub const HELD: u64 = 6
+const FAST: u64 = 7
+const LOW: u64 = 8
+const HIGH: u64 = 9
+/// How intense the music is right now, 0 to 1, and the same as five steps, 0 still to 4 all-out. bench.md has real songs.
+pub const POWER: u64 = 43
+pub const TIER: u64 = 13
+/// The usual loudest pitch, to undo a low volume knob. 0 until music has been heard.
+const KNOB: u64 = 14
+const TIER_HELD: u64 = 15
+/// Extra intensity just after a drop.
+const RUSH: u64 = 16
+/// The lead line (a guitar solo, a voice, a synth): how clearly there is one, how fast its pitch slides (bends, vibrato),
+/// how long it has held one note, and how many overtones it has, which is high for a distorted guitar.
+pub const LEAD: u64 = 17
+pub const BENT: u64 = 18
+pub const HOLDS: u64 = 19
+pub const RICH: u64 = 20
+/// 1 on the frame a chord is struck in the guitar's middle range without a snare.
+pub const RIFF: u64 = 21
+const RIFF_WAIT: u64 = 22
+/// Where the lead was, unrounded.
+const TRACK: u64 = 23
+/// Middle ranges struck in the last few frames, fading.
+const STRUM: u64 = 24
+/// The level over the last several seconds, to notice a surge.
+const SLOW: u64 = 35
+/// What the music is like, each 0 to 1: FULL is how much of the spectrum is filled (distortion, noise),
+/// BUSY how many hits a second, BRIGHT how high it sits, BASS how heavy the bottom is.
+pub const FULL: u64 = 36
+pub const BUSY: u64 = 37
+pub const BRIGHT: u64 = 38
+pub const BASS: u64 = 39
+/// The song's own usual FULL and BUSY, so a soft verse stands out from its chorus.
+const USUAL: u64 = 40
+/// How loud the loudest pitch has been lately.
+const PEAKING: u64 = 42
+/// How much the form should be light, flower, machine and blade. They add up to 1.
+pub const FORM: u64 = 44
+/// Small events, 1 on the frame they happen: NOTE a new melody note, CHORD a change of harmony, BEAT the steady pulse.
+pub const NOTE: u64 = 48
+/// The lead's height, 0 to 1 over three and a half octaves from 176 Hz.
+pub const PITCH: u64 = 49
+pub const CHORD: u64 = 50
+/// How far into a build-up the song is, 0 to 1.
+pub const BUILD: u64 = 51
+/// 1 on the frame the music suddenly stops for a moment.
+pub const GAP: u64 = 52
+/// Beats a minute, folded into 80 to 160, and 0 until known.
+pub const BPM: u64 = 53
+pub const BEAT: u64 = 54
+const PHASE: u64 = 55
+/// 1 while the music is stopped after a GAP.
+pub const HUSH: u64 = 56
+const NOTE_WAIT: u64 = 57
+const NOTE_NEW: u64 = 58
+const CHORD_WAIT: u64 = 59
+const SILENT: u64 = 60
+const SHORT: u64 = 61
+const LONG: u64 = 62
+/// The loudest pitch's usual height, to tell a real stop from a note fading.
+const TOP: u64 = 63
+/// Strength of the 12 notes of the scale now, and at the last chord change.
+const SCALE: u64 = 64
+const CHORD_WAS: u64 = 76
+/// Votes for each tempo, 2 beats a minute apiece, and the ages of the last 4 hits.
+const VOTES: u64 = 88
+const AGES: u64 = 128
+const PREV: u64 = 144
+/// Spectrum bins read per frame; the page's analyser must give at least this many.
+pub const BINS: u64 = 1024
+/// Floats the state buffer needs.
+pub const STATE: u64 = 2352
+/// 32 bands, each 0 to 1 within its own recent range, so they keep moving in a loud mix.
+pub const BANDS: u64 = 1168
+pub const BAND_COUNT: u64 = 32
+const FLOOR: u64 = 1200
+const CEILING: u64 = 1232
+/// Per kind of hit (three drums, then ten pitch ranges): usual rise, biggest recent rise, seconds until it may fire again.
+const MEAN: u64 = 1264
+const PEAK: u64 = 1280
+const WAIT: u64 = 1296
+/// 1 on the frame something starts in each of ten pitch ranges, whatever instrument it is.
+pub const HITS: u64 = 1312
+pub const RANGES: u64 = 10
+/// The spectrum two frames ago. The analyser smears a hit over three frames, so this sees more of its rise.
+const OLDER: u64 = 1328
 
-/// Spreads the particles evenly over a `w` by `h` screen, at rest.
-@export("vis_seed")
-pub fn seed(mut ps: [f32], w: f32, h: f32) {
-    let n: u64 = ps.len() / STRIDE
-    for i in 0..n {
-        let at: u64 = i * STRIDE
-        // Irrational steps fill the plane without clumps, so no random source is needed.
-        ps[at] = std.f32.fract(i.to_f32() * 0.618034f32) * w
-        ps[at + 1] = std.f32.fract(i.to_f32() * 0.754878f32) * h
-        ps[at + 2] = 0.0f32
-        ps[at + 3] = 0.0f32
+@export("vis_hear")
+pub fn hear(mut s: [f32], spec: [u8], dt: f32) { listen(mut s, spec, dt) }
+
+/// Listens to one frame of spectrum (0 to 255 per bin) and updates `s`. `dt` is seconds since the last frame.
+pub fn listen(mut s: [f32], spec: [u8], dt: f32) {
+    // Turned-down music is lifted to full volume first, so hits count the same at any volume.
+    let lift: f32 = if s[TOP] > 25.0f32 { std.f32.max(0.0f32, 230.0f32 - s[TOP]) } else { 0.0f32 }
+    let up: Vec<f32> = Vec.filled(BINS, 0.0f32)
+    for i in 0..BINS { up[i] = raise(spec[i].to_f32(), lift) }
+    // Ranges are for a 2048-point analyser at 44.1 or 48 kHz, about 22 Hz a bin.
+    s[KICK] = onset(mut s, up, lift, PREV, 0, 2, 7, 2.0f32, 0.45f32, dt)
+    s[SNARE] = onset(mut s, up, lift, PREV, 1, 80, 260, 2.0f32, 0.45f32, dt)
+    s[HAT] = onset(mut s, up, lift, PREV, 2, 320, 640, 2.0f32, 0.45f32, dt)
+    let edges: [u64; 11] = [1, 3, 6, 10, 17, 28, 47, 80, 140, 270, 640]
+    for k: u64 in 0..10 { s[HITS + k] = onset(mut s, up, lift, OLDER, 3 + k, edges[k], edges[k + 1], 1.7f32, 0.3f32, dt) }
+    s[RIFF_WAIT] = s[RIFF_WAIT] - dt
+    s[RIFF] = 0.0f32
+    // The strings of one chord land a frame or two apart.
+    s[STRUM] = std.f32.max(0.0f32, s[STRUM] - dt * 20.0f32) + s[HITS + 3] + s[HITS + 4] + s[HITS + 5] + s[HITS + 6]
+    if s[SNARE] > 0.0f32 { s[STRUM] = 0.0f32 }
+    if s[STRUM] >= 2.0f32 && s[RIFF_WAIT] <= 0.0f32 {
+        s[RIFF] = 1.0f32
+        s[RIFF_WAIT] = 0.12f32
+    }
+    for b in 0..BAND_COUNT {
+        let now: f32 = 0.0f32
+        for i in band_edge(b)..band_edge(b + 1) { now += up[i] }
+        now = now / ((band_edge(b + 1) - band_edge(b)).to_f32() * 255.0f32)
+        let near: f32 = std.f32.min(1.0f32, dt * 0.35f32)
+        s[CEILING + b] = std.f32.max(now, s[CEILING + b] + (now - s[CEILING + b]) * near)
+        s[FLOOR + b] = std.f32.min(now, s[FLOOR + b] + (now - s[FLOOR + b]) * near)
+        let place: f32 = (now - s[FLOOR + b]) / std.f32.max(0.1f32, s[CEILING + b] - s[FLOOR + b])
+        s[BANDS + b] = std.f32.max(place, s[BANDS + b] - dt * 4.0f32)
+    }
+    let level: f32 = mean(spec, 2, 400)
+    s[LEVEL] = level
+    settle(mut s, level, dt)
+    feel(mut s, spec, dt)
+    melody(mut s, up, dt)
+    pulse(mut s, dt)
+    tension(mut s, spec, level, dt)
+    power(mut s, spec, dt)
+    for i in 0..BINS {
+        s[OLDER + i] = s[PREV + i]
+        s[PREV + i] = spec[i].to_f32()
     }
 }
 
-/// Moves every particle one frame: a pull towards (`tx`, `ty`) plus a sideways push that makes it orbit.
-@export("vis_step")
-pub fn step(mut ps: [f32], tx: f32, ty: f32) {
-    let n: u64 = ps.len() / STRIDE
-    for i in 0..n {
-        let at: u64 = i * STRIDE
-        let dx: f32 = tx - ps[at]
-        let dy: f32 = ty - ps[at + 1]
-        // The added constant keeps the division finite when a particle sits on the target.
-        let inv: f32 = 1.0f32 / std.f32.sqrt(dx * dx + dy * dy + 25.0f32)
-        // Each particle gets its own strength, so they spread into a disc instead of one ring.
-        let k: f32 = 0.2f32 + 1.8f32 * i.to_f32() / n.to_f32()
-        let vx: f32 = (ps[at + 2] + (dx * 0.3f32 - dy * 0.06f32) * inv * k) * 0.99f32
-        let vy: f32 = (ps[at + 3] + (dy * 0.3f32 + dx * 0.06f32) * inv * k) * 0.99f32
-        ps[at] = ps[at] + vx
-        ps[at + 1] = ps[at + 1] + vy
-        ps[at + 2] = vx
-        ps[at + 3] = vy
+/// First bin of band `b`; the bands widen with pitch, as hearing does.
+pub fn band_edge(b: u64) -> u64 {
+    b + (2.0f32 * std.f32.pow(300.0f32, b.to_f32() / BAND_COUNT.to_f32())).to_u64()
+}
+
+/// Mean of `spec[lo..hi]`, from 0 to 1.
+pub fn mean(spec: [u8], lo: u64, hi: u64) -> f32 {
+    let sum: f32 = 0.0f32
+    for i in lo..hi { sum += spec[i].to_f32() }
+    sum / ((hi - lo).to_f32() * 255.0f32)
+}
+
+/// The analyser reports decibels, where a whisper after silence jumps as far as a drum. Cubing favours real loudness.
+fn loudness(v: f32) -> f32 {
+    let x: f32 = v / 255.0f32
+    x * x * x
+}
+
+fn raise(v: f32, lift: f32) -> f32 { if v > 0.0f32 { std.f32.min(255.0f32, v + lift) } else { 0.0f32 } }
+
+/// 1 when bins `lo..hi` jump past `over` times their usual rise and past `share` of their biggest recent one, else 0.
+/// `before` is the older spectrum to compare with, `kind` picks the memory slots.
+fn onset(mut s: [f32], up: [f32], lift: f32, before: u64, kind: u64, lo: u64, hi: u64, over: f32, share: f32, dt: f32) -> f32 {
+    let rise: f32 = 0.0f32
+    for i in lo..hi { rise += std.f32.max(0.0f32, loudness(up[i]) - loudness(raise(s[before + i], lift))) }
+    rise = rise / (hi - lo).to_f32()
+    let peak: f32 = std.f32.max(rise, s[PEAK + kind] * (1.0f32 - std.f32.min(1.0f32, dt * 0.2f32)))
+    s[PEAK + kind] = peak
+    let usual: f32 = s[MEAN + kind]
+    s[MEAN + kind] = usual + (rise - usual) * std.f32.min(1.0f32, dt * 3.0f32)
+    s[WAIT + kind] = s[WAIT + kind] - dt
+    if rise > 0.02f32 && rise > usual * over && rise > peak * share && s[WAIT + kind] <= 0.0f32 {
+        s[WAIT + kind] = 0.14f32
+        1.0f32
+    } else { 0.0f32 }
+}
+
+/// Judges what kind of music this is from the last few seconds, and what form fits it.
+fn feel(mut s: [f32], spec: [u8], dt: f32) {
+    let top: f32 = 1.0f32
+    for i: u64 in 4..700 { top = std.f32.max(top, spec[i].to_f32()) }
+    let full: f32 = 0.0f32
+    let sum: f32 = 0.0f32
+    let high: f32 = 0.0f32
+    for i: u64 in 20..700 {
+        let x: f32 = spec[i].to_f32()
+        if x > std.f32.max(10.0f32, top - 160.0f32) { full += 1.0f32 }
+        sum += x
+        high += x * i.to_f32()
+    }
+    let heard: bool = top > 25.0f32
+    let slow: f32 = std.f32.min(1.0f32, dt * 0.9f32)
+    ease(mut s, FULL, if heard { full / 680.0f32 } else { 0.0f32 }, slow)
+    ease(mut s, BRIGHT, if heard { std.f32.min(1.0f32, high / (sum + 1.0f32) / 350.0f32) } else { 0.0f32 }, slow)
+    ease(mut s, BASS, mean(spec, 1, 9), slow * 2.0f32)
+    // Hits arrive as single frames, so this is a running rate: about 8 hits a second counts as fully busy.
+    s[BUSY] = std.f32.min(1.0f32, s[BUSY] * (1.0f32 - slow) + (s[KICK] + s[SNARE] + s[HAT]) * 0.11f32)
+    let drift: f32 = std.f32.min(1.0f32, dt * 0.04f32)
+    if heard {
+        ease(mut s, USUAL, s[FULL], drift)
+        ease(mut s, USUAL + 1, s[BUSY], drift)
+    }
+    ease(mut s, PEAKING, part((top - 40.0f32) / 60.0f32), slow)
+    // shortcut: these ranges come from four made-up tracks (web/check.js), retune once real songs have been tried.
+    let rough: f32 = part((s[FULL] - 0.12f32) / 0.45f32 + (s[FULL] - s[USUAL]) * 3.0f32)
+    let busy: f32 = part(s[BUSY] + (s[BUSY] - s[USUAL + 1]) * 1.2f32)
+    let loud: f32 = s[PEAKING]
+    let want: [f32; 4] = [
+        (1.0f32 - loud) * (1.0f32 - busy) + 0.02f32,
+        loud * (1.0f32 - busy) * (1.0f32 - rough * 0.6f32),
+        loud * busy * (1.0f32 - rough) * 1.4f32,
+        loud * rough * (0.35f32 + busy)
+    ]
+    // Cubing lets one body win, instead of an average of all four.
+    let total: f32 = 0.0f32
+    for k: u64 in 0..4 { total += want[k] * want[k] * want[k] }
+    for k: u64 in 0..4 {
+        ease(mut s, FORM + k, want[k] * want[k] * want[k] / std.f32.max(total, 0.000001f32), std.f32.min(1.0f32, dt * 1.6f32))
     }
 }
 
-/// Fades the last frame, then adds every on-screen particle. `px` is RGBA, `w * h * 4` bytes.
-@export("vis_draw")
-pub fn draw(ps: [f32], mut px: [u8], w: u32, h: u32) {
-    let pixels: u64 = px.len() / 4
-    for i in 0..pixels {
-        let at: u64 = i * 4
-        px[at] = fade(px[at])
-        px[at + 1] = fade(px[at + 1])
-        px[at + 2] = fade(px[at + 2])
-        px[at + 3] = 255u8
+/// Follows the mix of notes, to notice a chord change.
+fn melody(mut s: [f32], up: [f32], dt: f32) {
+    // How far each bin stands above its surroundings, which finds notes even inside a wall of sound.
+    let spec: Vec<f32> = Vec.filled(200, 0.0f32)
+    let around: f32 = 0.0f32
+    for i: u64 in 3..18 { around += up[i] }
+    for i: u64 in 10..199 {
+        spec[i] = std.f32.max(0.0f32, up[i] - around / 15.0f32)
+        around += up[i + 8] - up[i - 7]
     }
-    let n: u64 = ps.len() / STRIDE
-    for i in 0..n {
-        let p: u64 = i * STRIDE
-        let x: f32 = ps[p]
-        let y: f32 = ps[p + 1]
-        if x >= 0.0f32 && y >= 0.0f32 && x < w.to_f32() && y < h.to_f32() {
-            let at: u64 = (y.to_u64() * w.to_u64() + x.to_u64()) * 4
-            // Fast particles shift from red to gold.
-            let heat: u32 = std.f32.min((std.f32.abs(ps[p + 2]) + std.f32.abs(ps[p + 3])) * 4.0f32, 60.0f32).to_u32()
-            px[at] = add(px[at], 70u32)
-            px[at + 1] = add(px[at + 1], 4u32 + heat)
-            px[at + 2] = add(px[at + 2], 14u32)
+    s[CHORD] = 0.0f32
+    s[CHORD_WAIT] = s[CHORD_WAIT] - dt
+    let by: f32 = std.f32.min(1.0f32, dt * 1.2f32)
+    let all: f32 = 0.0001f32
+    let was: f32 = 0.0001f32
+    for k: u64 in 0..12 { s[SCALE + k] = s[SCALE + k] * (1.0f32 - by) }
+    for i: u64 in 12..120 {
+        let x: f32 = loudness(spec[i])
+        let k: u64 = (std.f32.ln(i.to_f32()) * 17.3123f32 + 0.5f32).to_u64() % 12
+        s[SCALE + k] = s[SCALE + k] + x * by
+    }
+    for k: u64 in 0..12 {
+        all += s[SCALE + k]
+        was += s[CHORD_WAS + k]
+    }
+    let moved: f32 = 0.0f32
+    for k: u64 in 0..12 { moved += std.f32.abs(s[SCALE + k] / all - s[CHORD_WAS + k] / was) }
+    if moved > 0.7f32 && all > 0.002f32 && s[CHORD_WAIT] <= 0.0f32 {
+        s[CHORD] = 1.0f32
+        s[CHORD_WAIT] = 1.5f32
+        for k: u64 in 0..12 { s[CHORD_WAS + k] = s[SCALE + k] }
+    }
+}
+
+@export("vis_lead")
+pub fn lead_line(mut s: [f32], fine: [u8], dt: f32) { lead(mut s, fine, dt) }
+
+/// Finds the lead line in a spectrum four times finer than the other one (an 8192-point analyser, first `BINS` bins).
+/// A note is a stack of evenly spaced overtones, so each pitch is judged by its whole stack, which a drum does not have.
+pub fn lead(mut s: [f32], fine: [u8], dt: f32) {
+    let clear: Vec<f32> = Vec.filled(BINS, 0.0f32)
+    let around: f32 = 0.0f32
+    for i: u64 in 0..25 { around += fine[i].to_f32() }
+    for i: u64 in 13..1010 {
+        around += fine[i + 12].to_f32() - fine[i - 13].to_f32()
+        clear[i] = std.f32.max(0.0f32, fine[i].to_f32() - around / 25.0f32)
+    }
+    let shares: [f32; 6] = [2.0f32, 0.9f32, 0.6f32, 0.4f32, 0.3f32, 0.2f32]
+    let best: u64 = 30
+    let score: f32 = 0.0f32
+    for i: u64 in 30..340 {
+        if clear[i] > 8.0f32 && clear[i] >= clear[i - 1] && clear[i] >= clear[i + 1] {
+            let sum: f32 = 0.0f32
+            for h: u64 in 1..7 {
+                let at: u64 = i * h
+                if at < 1008 { sum += shares[h - 1] * nearby(clear, at) }
+            }
+            // Peaks halfway between the overtones mean the real note is lower, or this is part of a chord.
+            for m: u64 in 0..3 { sum -= 0.5f32 * nearby(clear, i / 2 + i * m) }
+            // The line rarely leaps, so a pitch near the last one gets a head start.
+            if std.f32.abs(height(i.to_f32()) - s[TRACK]) < 0.03f32 { sum = sum * 1.15f32 }
+            if sum > score {
+                score = sum
+                best = i
+            }
+        }
+    }
+    let off: f32 = (clear[best + 1] - clear[best - 1]) / std.f32.max(1.0f32, 2.0f32 * (2.0f32 * clear[best] - clear[best + 1] - clear[best - 1]))
+    let at: f32 = height(best.to_f32() + std.f32.max(-0.5f32, std.f32.min(0.5f32, off)))
+    let rich: f32 = 0.0f32
+    for h: u64 in 2..7 {
+        if best * h < 1008 && std.f32.max(clear[best * h], std.f32.max(clear[best * h - 1], clear[best * h + 1])) > 12.0f32 { rich += 0.2f32 }
+    }
+    ease(mut s, LEAD, part((score - 60.0f32) / 140.0f32), std.f32.min(1.0f32, dt * 10.0f32))
+    ease(mut s, RICH, rich, std.f32.min(1.0f32, dt * 5.0f32))
+    s[NOTE] = 0.0f32
+    s[NOTE_WAIT] = s[NOTE_WAIT] - dt
+    s[HOLDS] = s[HOLDS] + dt
+    let slide: f32 = at - s[TRACK]
+    // A small move is a bend; a semitone (0.024) or more that stays for five frames is a new note.
+    ease(mut s, BENT, if s[LEAD] > 0.2f32 && std.f32.abs(slide) < 0.03f32 { slide / dt } else { 0.0f32 }, std.f32.min(1.0f32, dt * 12.0f32))
+    s[TRACK] = at
+    if s[LEAD] > 0.2f32 {
+        if std.f32.abs(at - s[PITCH]) > 0.017f32 { s[NOTE_NEW] = s[NOTE_NEW] + 1.0f32 } else { s[NOTE_NEW] = 0.0f32 }
+        if s[NOTE_NEW] >= 5.0f32 && std.f32.abs(slide) < 0.012f32 {
+            s[NOTE] = if s[NOTE_WAIT] <= 0.0f32 { 1.0f32 } else { 0.0f32 }
+            s[NOTE_WAIT] = 0.09f32
+            s[NOTE_NEW] = 0.0f32
+            s[PITCH] = at
+            s[HOLDS] = 0.0f32
+        }
+    } else { s[HOLDS] = 0.0f32 }
+}
+
+fn nearby(clear: [f32], at: u64) -> f32 { std.f32.max(clear[at], std.f32.max(clear[at - 1], clear[at + 1])) }
+
+/// A fine bin as a height from 0 to 1.
+fn height(bin: f32) -> f32 { std.f32.ln(bin / 30.0f32) / 2.426f32 }
+
+/// Finds the tempo from the gaps between hits, then keeps a steady beat that hits pull into place.
+fn pulse(mut s: [f32], dt: f32) {
+    for k: u64 in 0..4 { s[AGES + k] = s[AGES + k] + dt }
+    let keep: f32 = 1.0f32 - std.f32.min(1.0f32, dt * 0.12f32)
+    for k: u64 in 0..40 { s[VOTES + k] = s[VOTES + k] * keep }
+    s[BEAT] = 0.0f32
+    if s[KICK] + s[SNARE] > 0.0f32 {
+        for k: u64 in 0..4 {
+            let age: f32 = s[AGES + k]
+            if age > 0.2f32 && age < 2.0f32 {
+                let bpm: f32 = 60.0f32 / age
+                while bpm < 80.0f32 { bpm = bpm * 2.0f32 }
+                while bpm >= 160.0f32 { bpm = bpm * 0.5f32 }
+                let at: u64 = std.f32.min(39.0f32, (bpm - 80.0f32) * 0.5f32).to_u64()
+                s[VOTES + at] = s[VOTES + at] + 1.0f32
+            }
+        }
+        // Hits a moment apart are one hit.
+        if s[AGES] > 0.06f32 {
+            s[AGES + 3] = s[AGES + 2]
+            s[AGES + 2] = s[AGES + 1]
+            s[AGES + 1] = s[AGES]
+            s[AGES] = 0.0f32
+        }
+        let best: u64 = 1
+        let score: f32 = 0.0f32
+        for k: u64 in 1..39 {
+            let near: f32 = s[VOTES + k - 1] + s[VOTES + k] + s[VOTES + k + 1]
+            if near > score {
+                score = near
+                best = k
+            }
+        }
+        if score > 3.0f32 {
+            let mid: f32 = (s[VOTES + best + 1] - s[VOTES + best - 1]) / score
+            s[BPM] = 81.0f32 + 2.0f32 * (best.to_f32() + mid)
+        }
+    }
+    if s[BPM] > 0.0f32 {
+        s[PHASE] = s[PHASE] + dt * s[BPM] / 60.0f32
+        if s[KICK] > 0.0f32 {
+            let early: f32 = if s[PHASE] > 0.5f32 { s[PHASE] - 1.0f32 } else { s[PHASE] }
+            s[PHASE] = s[PHASE] - early * 0.3f32
+        }
+        if s[PHASE] >= 1.0f32 {
+            s[PHASE] = s[PHASE] - 1.0f32
+            // No beat while nothing plays.
+            if s[FAST] > 0.004f32 && s[HUSH] == 0.0f32 { s[BEAT] = 1.0f32 }
         }
     }
 }
 
-pub fn fade(c: u8) -> u8 { (c.to_u32() * 236u32 / 256u32).to_u8() }
+/// Notices music climbing towards something, and music that stops dead.
+fn tension(mut s: [f32], spec: [u8], level: f32, dt: f32) {
+    ease(mut s, SHORT, level, std.f32.min(1.0f32, dt * 2.0f32))
+    ease(mut s, LONG, level, std.f32.min(1.0f32, dt * 0.35f32))
+    // A sudden jump is a new part starting, not a climb.
+    if s[SHORT] > s[LONG] * 1.8f32 { s[LONG] = s[SHORT] }
+    let climbing: bool = s[SHORT] > s[LONG] * 1.15f32 && s[SHORT] > 0.01f32
+    s[BUILD] = part(s[BUILD] + (if climbing { dt * 0.35f32 } else { -dt * 0.6f32 }))
+    if s[DROP] > 0.0f32 { s[BUILD] = 0.0f32 }
+    s[GAP] = 0.0f32
+    let top: f32 = 0.0f32
+    for i: u64 in 1..700 { top = std.f32.max(top, spec[i].to_f32()) }
+    ease(mut s, TOP, std.f32.max(top, s[TOP] * (1.0f32 - dt * 0.1f32)), std.f32.min(1.0f32, dt * 4.0f32))
+    // 100 steps of the analyser's scale is about 27 dB.
+    if top < s[TOP] - 100.0f32 {
+        s[SILENT] = s[SILENT] + dt
+        // Slow music breathes between notes; only busy music can stop dead.
+        if s[SILENT] > 0.2f32 && s[HUSH] == 0.0f32 && s[BUSY] > 0.15f32 {
+            s[GAP] = 1.0f32
+            s[HUSH] = 1.0f32
+        }
+    } else {
+        s[SILENT] = 0.0f32
+        s[HUSH] = 0.0f32
+    }
+}
 
-/// Adds light to one channel, stopping at 255.
-pub fn add(c: u8, v: u32) -> u8 {
-    let sum: u32 = c.to_u32() + v
-    if sum > 255u32 { 255u8 } else { sum.to_u8() }
+/// Judges intensity by how wide, full and bright the sound is. Streaming services play every song equally loud,
+/// so loudness alone would call a ballad's chorus as intense as a metal one.
+fn power(mut s: [f32], spec: [u8], dt: f32) {
+    if s[KNOB] == 0.0f32 { s[KNOB] = 203.0f32 }
+    // Learns a loud source quickly, and a quiet one slowly, so a soft intro is not mistaken for a low volume.
+    if s[TOP] > s[KNOB] { ease(mut s, KNOB, s[TOP], std.f32.min(1.0f32, dt * 2.0f32)) }
+    else if s[TOP] > 40.0f32 { s[KNOB] = std.f32.max(s[TOP], s[KNOB] - dt) }
+    let shift: f32 = std.f32.max(-40.0f32, std.f32.min(35.0f32, 203.0f32 - s[KNOB]))
+    let top: f32 = 1.0f32
+    for i: u64 in 4..700 { top = std.f32.max(top, spec[i].to_f32()) }
+    let wide: f32 = 0.0f32
+    let fill: f32 = 0.0f32
+    let parts: Vec<f32> = Vec.filled(3, 0.001f32)
+    for i: u64 in 3..700 {
+        let x: f32 = spec[i].to_f32()
+        if x > top - 110.0f32 { fill += 1.0f32 }
+        if i < 400 && x > 0.0f32 { wide += std.f32.max(0.0f32, x + shift) }
+        let k: u64 = if i < 10 { 0 } else if i < 140 { 1 } else { 2 }
+        // The analyser's steps back to energy: 255 steps are 70 dB.
+        parts[k] = parts[k] + std.f32.pow(10.0f32, x * 0.02745f32)
+    }
+    wide = wide / (398.0f32 * 255.0f32)
+    let tilt: f32 = std.f32.ln(parts[2] / parts[1]) * 4.343f32
+    let bottom: f32 = std.f32.ln(parts[0] / parts[1]) * 4.343f32
+    let there: f32 = part((top + shift - 110.0f32) / 60.0f32)
+    let now: f32 = part((wide - 0.1f32) / 0.26f32) * 0.35f32
+        + there * (part((fill / 697.0f32 - 0.16f32) / 0.22f32) * 0.35f32 + part((tilt + 12.5f32) / 6.0f32) * 0.25f32 + part((bottom + 3.0f32) / 7.0f32) * 0.08f32)
+    if s[DROP] > 0.0f32 { s[RUSH] = 0.2f32 }
+    s[RUSH] = std.f32.max(0.0f32, s[RUSH] - dt * 0.04f32)
+    let to: f32 = part(now + s[RUSH] * there)
+    ease(mut s, POWER, to, std.f32.min(1.0f32, dt * (if to > s[POWER] { 1.6f32 } else { 0.9f32 })))
+    let edges: [f32; 4] = [0.12f32, 0.37f32, 0.57f32, 0.77f32]
+    let old: f32 = s[TIER]
+    let tier: f32 = 0.0f32
+    for k: u64 in 0..4 {
+        // A step already reached is kept until the music falls clearly below it.
+        let edge: f32 = if old > k.to_f32() { edges[k] - 0.05f32 } else { edges[k] }
+        if s[POWER] > edge { tier = k.to_f32() + 1.0f32 }
+    }
+    s[TIER_HELD] = s[TIER_HELD] + dt
+    if tier != old && s[TIER_HELD] > 1.0f32 {
+        s[TIER] = tier
+        s[TIER_HELD] = 0.0f32
+    }
+}
+
+fn ease(mut s: [f32], at: u64, to: f32, by: f32) { s[at] = s[at] + (to - s[at]) * by }
+fn part(x: f32) -> f32 { std.f32.max(0.0f32, std.f32.min(1.0f32, x)) }
+
+/// Decides whether the song is quiet, in a verse or loud, measured against its own recent range.
+fn settle(mut s: [f32], level: f32, dt: f32) {
+    // Quick to rise, so a drop lands on time, and slow to fall, so the gaps between drums do not count as quiet.
+    let rate: f32 = if level > s[FAST] { 2.5f32 } else { 0.5f32 }
+    s[FAST] = s[FAST] + (level - s[FAST]) * std.f32.min(1.0f32, dt * rate)
+    let fast: f32 = s[FAST]
+    // The remembered range drifts inwards over about a minute, so one loud moment does not rule the song.
+    let drift: f32 = std.f32.min(1.0f32, dt * 0.015f32)
+    s[HIGH] = std.f32.max(fast, s[HIGH] - (s[HIGH] - fast) * drift)
+    s[LOW] = std.f32.min(fast, s[LOW] + (fast - s[LOW]) * drift)
+    s[HELD] = s[HELD] + dt
+    s[DROP] = 0.0f32
+    let span: f32 = std.f32.max(s[HIGH] - s[LOW], 0.12f32)
+    let at: f32 = (fast - s[LOW]) / span
+    let old: f32 = s[SECTION]
+    // Leaving a section needs a clearer change than staying in it, so it does not flicker.
+    let new: f32 = if fast < 0.03f32 { 0.0f32 }
+        else if at > (if old > 1.5f32 { 0.6f32 } else { 0.78f32 }) { 2.0f32 }
+        else if at < (if old < 0.5f32 { 0.42f32 } else { 0.28f32 }) { 0.0f32 }
+        else { 1.0f32 }
+    // The first verse can be the loudest part so far, so a clear surge inside a loud part is a drop too.
+    // It waits for a kick, or a drum roll leading up to the drop would set it off early.
+    let surge: bool = old > 1.5f32 && fast > s[SLOW] * 1.2f32 && s[HELD] > 4.0f32 && s[KICK] > 0.0f32
+    s[SLOW] = s[SLOW] + (fast - s[SLOW]) * std.f32.min(1.0f32, dt * 0.25f32)
+    if (new != old && s[HELD] > 1.5f32) || surge {
+        if new > 1.5f32 {
+            s[DROP] = 1.0f32
+            s[SLOW] = fast
+        }
+        s[SECTION] = new
+        s[HELD] = 0.0f32
+    }
+}
+
+/// Floats per cut: panel to cut, angle in radians, position (-1 to 1 across the panel), gap width.
+pub const CUT: u64 = 4
+/// Floats per panel in the output: corner count, then x and y for up to 16 corners.
+pub const PANEL: u64 = 33
+
+/// Slices a `w` by `h` page with straight cuts, in order. Returns the panel count; each cut splits one
+/// panel in two, keeping one half in place and adding the other at the end.
+@export("vis_slice")
+pub fn slice(cuts: [f32], mut out: [f32], w: f32, h: f32) -> u32 {
+    let page: [f32; 9] = [4.0f32, 0.0f32, 0.0f32, w, 0.0f32, w, h, 0.0f32, h]
+    for i: u64 in 0..9 { out[i] = page[i] }
+    let count: u64 = 1
+    for c in 0..cuts.len() / CUT {
+        let which: u64 = cuts[c * CUT].to_u64()
+        let room: bool = (count + 1) * PANEL <= out.len()
+        if which < count && room && out[which * PANEL] >= 3.0f32 && out[which * PANEL] < 16.0f32 {
+            let src: Vec<f32> = Vec.filled(PANEL, 0.0f32)
+            for i in 0..PANEL { src[i] = out[which * PANEL + i] }
+            let nx: f32 = std.f32.cos(cuts[c * CUT + 1])
+            let ny: f32 = std.f32.sin(cuts[c * CUT + 1])
+            let lo: f32 = std.f32.MAX
+            let hi: f32 = std.f32.MIN
+            for i in 0..src[0].to_u64() {
+                let d: f32 = src[1 + i * 2] * nx + src[2 + i * 2] * ny
+                lo = std.f32.min(lo, d)
+                hi = std.f32.max(hi, d)
+            }
+            let at: f32 = (lo + hi) * 0.5f32 + (hi - lo) * 0.5f32 * cuts[c * CUT + 2]
+            let half: f32 = cuts[c * CUT + 3] * 0.5f32
+            clip(src, mut out, which * PANEL, nx, ny, at + half)
+            clip(src, mut out, count * PANEL, -nx, -ny, half - at)
+            count += 1
+        }
+    }
+    count.to_u32()
+}
+
+/// Writes the part of panel `src` where `x * nx + y * ny >= d` to `out` at `to`.
+fn clip(src: [f32], mut out: [f32], to: u64, nx: f32, ny: f32, d: f32) {
+    let n: u64 = src[0].to_u64()
+    let kept: u64 = 0
+    for i in 0..n {
+        let j: u64 = (i + 1) % n
+        let ax: f32 = src[1 + i * 2]
+        let ay: f32 = src[2 + i * 2]
+        let bx: f32 = src[1 + j * 2]
+        let by: f32 = src[2 + j * 2]
+        let da: f32 = ax * nx + ay * ny - d
+        let db: f32 = bx * nx + by * ny - d
+        if da >= 0.0f32 && kept < 16 {
+            out[to + 1 + kept * 2] = ax
+            out[to + 2 + kept * 2] = ay
+            kept += 1
+        }
+        if (da >= 0.0f32) != (db >= 0.0f32) && kept < 16 {
+            let t: f32 = da / (da - db)
+            out[to + 1 + kept * 2] = ax + (bx - ax) * t
+            out[to + 2 + kept * 2] = ay + (by - ay) * t
+            kept += 1
+        }
+    }
+    out[to] = kept.to_f32()
 }

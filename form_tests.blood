@@ -1,0 +1,30 @@
+namespace form
+
+fn reach(kind: u64, burst: f32) -> f32 {
+    let c: Vec<f32> = Vec.filled(56, 0.3f32)
+    for k: u64 in 0..4 {
+        c[k] = 0.0f32
+        c[52 + k] = 0.0f32
+    }
+    c[if kind < 4 { kind } else { 48 + kind }] = 1.0f32
+    c[5] = burst
+    let out: Vec<f32> = Vec.filled(form.FLOATS, 0.0f32)
+    form.build(mut out, c)
+    let far: f32 = 0.0f32
+    for i in 0..form.FLOATS / 4 {
+        let r: f32 = out[i * 4] * out[i * 4] + out[i * 4 + 1] * out[i * 4 + 1] + out[i * 4 + 2] * out[i * 4 + 2]
+        assert r >= 0.0f32
+        far = std.f32.max(far, r)
+    }
+    // The last vertex being written proves FLOATS matches the strip sizes.
+    assert out[form.FLOATS - 1] >= 55.0f32
+    std.f32.sqrt(far)
+}
+
+test "every body has a sensible size, and a burst makes it bigger" {
+    for kind: u64 in 0..8 {
+        let still: f32 = reach(kind, 0.0f32)
+        assert still > 0.8f32 && still < (if kind == 5 { 11.0f32 } else { 4.5f32 })
+        assert reach(kind, 1.0f32) > still
+    }
+}

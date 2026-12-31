@@ -6,14 +6,14 @@ the pointer position and puts the finished picture on a canvas.
 
 ## Run it
 
-You need Docker and any static file server. Blood itself runs inside the container.
+You need Docker and Python. Blood itself runs inside the container.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 ```powershell
-python -m http.server 8137 -d web
+python serve.py
 ```
 
 Then open http://localhost:8137.

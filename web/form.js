@@ -1,0 +1,615 @@
+// The song picks the form (Blood), the beat cuts between layouts (here).
+import { analyser, lyrics } from './sound.js';
+import * as words from './words.js';
+
+const KICK = 0, SNARE = 1, HAT = 2, DROP = 5, BANDS = 1168, HITS = 1312, FULL = 36, BUSY = 37, BRIGHT = 38, BASS = 39, FORM = 44;
+const NOTE = 48, PITCH = 49, CHORD = 50, BUILD = 51, GAP = 52, BPM = 53, BEAT = 54, HUSH = 56, POWER = 43, TIER = 13, LEVEL = 3, LEAD = 17, BENT = 18, HOLDS = 19, RICH = 20, RIFF = 21, PHASE = 55;
+const STATE = 2352, BINS = 1024, FLOATS = 258048, VERTS = FLOATS / 4, MAX = 12;
+const LIGHT = 0, FLOWER = 1, MACHINE = 2, BLADE = 3, CITY = 4, TUNNEL = 5, WAVE = 6, RIBBON = 7;
+const $ = id => document.getElementById(id), canvas = $('c'), calm = $('calm');
+calm.checked = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rnd = Math.random, pick = a => a[Math.floor(rnd() * a.length)], span = (a, b) => a + rnd() * (b - a);
+
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+const fail = m => { $('note').textContent = m; throw new Error(m); };
+if (!gl) fail('This browser cannot draw this (it needs WebGL 2).');
+
+// Four flat colours per page: ground, main, second, spark.
+const hex = s => s.split(' ').flatMap(h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255));
+// One set per step of intensity: black, pale, plain, acid, burning.
+const INKS = [
+  ['000000 f4f4f4 ff2f8e 5a5a66', '000000 ffffff 3a6bff ff3050'],
+  ['f2f0ee f08bdc 6fb8ff 7df0b4', 'f08bdc ffffff 5fb4ff 1a1020', '7f7bff 9dffc8 f4f4f4 ff7bd0'],
+  ['d8d6da 0a14ff ff3fd0 000000', 'f2f2f2 000000 ff0a1e 0000ff', '101418 7fe0ff f2f2f2 3a5bff', 'ffffff 6a00ff 00c98a 000000'],
+  ['c8ff00 000000 0a14ff ffffff', 'ff5a00 000000 f4f4f4 00e5ff', '0a14ff d8ff3a f2f2f2 000000', '6a00ff f4f4f4 00ffb2 000000', '00d26a 000000 ffffff ff2fd0'],
+  ['0000ff ffffff ff0a1e a8ff00', 'ff0f5f f4f4f4 000000 5dffb0', '050507 ff0a1e ffffff c8ff00', 'ff0a1e ffffff 000000 ffe600'],
+].map(set => set.map(hex));
+// What each step may use. Louder is always bigger, faster, busier and more broken.
+const STEPS = [
+  { name: 'STILL', bodies: [LIGHT], prints: [6], plans: ['full'], far: 3.6, beats: 16, pages: 9, punch: 0, force: 0, reach: 0.6, spin: 0.2, rest: 0.3, rush: 0 },
+  { name: 'CALM', bodies: [FLOWER, RIBBON], prints: [2, 3, 8], plans: ['full', 'circle'], far: 3.7, beats: 16, pages: 2, punch: 0.03, force: 0, reach: 0.5, spin: 0.3, rest: 0.35, rush: 0.8 },
+  { name: 'LIVE', bodies: [MACHINE, CITY, RIBBON], prints: [0, 3, 5], plans: ['lens', 'half', 'diamond', 'full'], far: 3.2, beats: 8, pages: 2, punch: 0.08, force: 0.4, reach: 0.8, spin: 0.3, rest: 0.4, rush: 2.5 },
+  { name: 'HARD', bodies: [CITY, WAVE, TUNNEL, MACHINE], prints: [0, 1, 4, 5, 8], plans: ['strips', 'rows', 'thirds', 'slant', 'circle', 'diamond'], far: 2.6, beats: 4, pages: 3, punch: 0.15, force: 0.8, reach: 1, spin: 0.4, rest: 0.45, rush: 4 },
+  { name: 'MAX', bodies: [BLADE, TUNNEL, WAVE], prints: [0, 1, 4, 5, 7, 9], plans: ['windows', 'copies', 'strips', 'thirds', 'rows', 'slant'], far: 1.9, beats: 2, pages: 4, punch: 0.26, force: 1.3, reach: 1.5, spin: 0.5, rest: 0.5, rush: 6.5 },
+];
+const NAMES = ['LIGHT', 'FLOWER', 'MACHINE', 'BLADE', 'CITY', 'TUNNEL', 'WAVE', 'RIBBON'], SIGNS = ['光', '花', '回', '刃', '山', '穴', '波', '糸'];
+
+function program(vs, fs) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, '#version 300 es\nprecision highp float;\n' + src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) fail(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail(gl.getProgramInfoLog(p));
+  const at = {};
+  return { p, u: n => at[n] ??= gl.getUniformLocation(p, n) };
+}
+// Draws the form as data, not colour: red light, green lines, blue gradient, alpha where it is.
+const solid = program(`
+  layout(location = 0) in vec4 pos; uniform mat4 cam; uniform float hits[10]; flat out float hot;
+  out vec3 at; out vec2 cell; flat out float tag;
+  void main() {
+    gl_Position = cam * vec4(pos.xyz, 1);
+    at = pos.xyz; tag = pos.w; hot = hits[int(tag) * 10 / 56];
+    int k = gl_VertexID % 6;
+    cell = vec2(k == 2 || k == 3 || k == 5, k == 1 || k == 4 || k == 5);
+  }`, `
+  in vec3 at; in vec2 cell; flat in float tag, hot; out vec4 o; uniform vec3 eye;
+  void main() {
+    vec3 n = normalize(cross(dFdx(at), dFdy(at)));
+    float l = abs(dot(n, normalize(vec3(.5, .8, .35)))) * .75 + pow(abs(dot(n, normalize(eye - at))), 4.) * .25;
+    vec2 e = min(cell, 1. - cell) / fwidth(cell);
+    // Strips that were just hit light up fully.
+    o = vec4(max(l + (fract(tag) - .5) * .12, hot), 1. - smoothstep(.6, 1.4, min(e.x, e.y)), fract(length(at) * .28 + tag * .013), 1);
+  }`);
+// The strokes of the lyrics, one box each. Red says which side of the box: front, side, top.
+const stroke = program(`
+  layout(location = 0) in vec4 at; layout(location = 1) in vec4 size; uniform vec2 lean; uniform float roll, wide; flat out float side;
+  void main() {
+    int f = gl_VertexID / 6, k = gl_VertexID % 6;
+    vec3 p = vec3(vec2(k == 1 || k == 4 || k == 5, k == 2 || k == 3 || k == 5) * 2. - 1., f % 2 == 0 ? 1. : -1.);
+    if (f / 2 == 1) p = p.zxy; if (f / 2 == 2) p = p.yzx;
+    side = f / 2 == 0 ? 1. : f / 2 == 1 ? .5 : .3;
+    p *= size.xyz * .5;
+    p.xy = mat2(cos(at.w), sin(at.w), -sin(at.w), cos(at.w)) * p.xy;
+    p += at.xyz;
+    p.xz = mat2(cos(lean.x), sin(lean.x), -sin(lean.x), cos(lean.x)) * p.xz;
+    p.yz = mat2(cos(lean.y), sin(lean.y), -sin(lean.y), cos(lean.y)) * p.yz;
+    p.xy = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * p.xy;
+    float w = max(.1, 1. - p.z * .5);
+    gl_Position = vec4(p.x * 2. / wide, p.y * 2., -p.z * .2 * w, w);
+  }`, `flat in float side; out vec4 o; void main() { o = vec4(side, 0, 0, 1); }`);
+const FULLSCREEN = `out vec2 uv; void main() { uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(uv * 2. - 1., 0, 1); }`;
+const page = program(FULLSCREEN, `
+  in vec2 uv; out vec4 o;
+  uniform sampler2D form, before; uniform vec2 res; uniform vec3 ink[4]; uniform vec4 box[${MAX}], look[${MAX}]; uniform float kind[${MAX}], shift[${MAX}];
+  uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform vec2 lead[64]; uniform float strings; uniform sampler2D words; uniform ivec3 wordInk; uniform float wordOn, wordClear;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  vec4 get(vec2 q) { return texture(form, vec2(q.x * res.y / res.x, q.y) + .5); }
+  vec3 tones(vec4 f, int k) {
+    vec3 c = f.r > .74 ? ink[(k + 1) % 4] : f.r > .42 ? ink[(k + 2) % 4] : ink[(k + 3) % 4];
+    return mix(mix(ink[k], c, f.a), ink[k], f.g * f.a * .8);
+  }
+  vec3 paint(vec2 q, int m, int k) {
+    if (m == 1) { // one-bit print
+      vec4 f = get(q); vec2 d = floor(gl_FragCoord.xy / 2.);
+      float bayer = (mod(d.x, 2.) * 2. + mod(d.y, 2.) * 3. - 4. * mod(d.x, 2.) * mod(d.y, 2.) + .5) / 4.;
+      return f.a > .5 && f.r > .25 + bayer * .5 ? ink[(k + 1) % 4] : ink[k];
+    }
+    if (m == 2) { // foil
+      vec4 f = get(q); vec3 c = .72 + .28 * cos(6.283 * (f.b * 1.6 + f.r * .7 + vec3(0, .33, .62)));
+      c = mix(c, vec3(1), step(.86, f.r));
+      return mix(ink[k], c, f.a);
+    }
+    if (m == 3) { vec4 f = get(q); return mix(ink[k], ink[(k + 1) % 4], f.g * f.a); } // wires
+    if (m == 4) { // halftone dots
+      mat2 t = mat2(.8, .6, -.6, .8); vec2 d = t * q * 46., n = floor(d) + .5; vec4 f = get(n / 46. * t);
+      return length(d - n) < f.a * (.2 + f.r * .5) ? ink[(k + 1) % 4] : ink[k];
+    }
+    if (m == 7) { // made of little signs
+      vec2 d = q * vec2(52, 34), n = floor(d), e = floor(fract(d) * vec2(5, 7)); vec4 f = get((n + .5) / vec2(52, 34));
+      bool on = e.x < 4. && e.y < 6. && hash(vec2(min(e.x, 3. - e.x), e.y) + floor(f.r * 9.) * 7.) < .55;
+      return f.a > .5 && on ? ink[(k + (f.r > .7 ? 3 : 1)) % 4] : ink[k];
+    }
+    if (m == 8) { vec4 f = get(q); return f.a > .5 ? ink[(k + (fract(f.b * 12.) < .5 ? 1 : 2)) % 4] : ink[k]; } // contour bands
+    if (m == 9) return tones(get((floor(q * 26.) + .5) / 26.), k); // big pixels
+    if (m == 5) return get(q).a > .5 ? ink[(k + 1) % 4] : ink[k]; // cut-out
+    if (m == 6) { // light: glow on the ground colour
+      vec4 f = get(q); vec3 c = ink[k] + ink[(k + 1) % 4] * f.a;
+      float spin = hash(gl_FragCoord.xy + tick) * 6.283;
+      for (int i = 1; i < 18; i++) { float w = float(i) / 18., r = w * w * .22 * (.5 + hash(gl_FragCoord.yx + float(i) + tick)); c += mix(ink[(k + 1) % 4], ink[(k + 2) % 4], w) * get(q + vec2(cos(spin + float(i) * 2.4), sin(spin + float(i) * 2.4)) * r).a * .11; }
+      return c;
+    }
+    return tones(get(q), k);
+  }
+  // Every glitch moves whole pieces in one jump, and s picks which pieces.
+  vec2 bend(vec2 q, int m, float s) {
+    if (m == 1) { float n = floor(q.y * 7. + 3.5); if (hash(vec2(n, s)) < .25 + .3 * force) q.x += (floor(hash(vec2(s, n)) * 4.) - 1.5) * .16 * force; } // slabs sideways
+    if (m == 2) { float n = floor(q.x * 9.); if (hash(vec2(n, s)) < .25 + .3 * force) q.y += (floor(hash(vec2(s, n)) * 4.) - 1.5) * .16 * force; } // columns up and down
+    if (m == 3) { vec2 n = floor(q * vec2(5, 4)); if (hash(n + s) < .45) q += (floor(vec2(hash(n + s + 3.), hash(n + s + 7.)) * 3.) - 1.) * .24; } // blocks swapped
+    if (m == 4) { if (hash(vec2(s, 2)) < .5) q.x = -abs(q.x); else q.y = abs(q.y); } // mirror
+    if (m == 5) { float n = 2. + floor(hash(vec2(s, 1)) * 3.); q = (fract(q * n * .5 + .5) - .5) * 1.1; } // copies
+    if (m == 6) { vec2 n = floor(q * vec2(4, 3)); if (hash(n + s) < .55) q = (floor(q * 20.) + .5) / 20.; } // chunks lose detail
+    if (m == 7) { float y = (hash(vec2(s, 5)) - .5) * .6; if (abs(q.y - y) < .24) q.y = y + mod(q.y - y, .04); } // stuck lines
+    if (m == 8) q *= 1. + mod(floor(max(abs(q.x) * .7, abs(q.y)) * 9.), 3.) * .45; // nested frames
+    if (m == 9) { float n = floor(dot(q, vec2(.8, .6)) * 6.); if (hash(vec2(n, s)) < .5) q += vec2(-.6, .8) * (floor(hash(vec2(s, n)) * 3.) - 1.) * .24; } // diagonal cuts
+    return q;
+  }
+  void main() {
+    vec2 q = (gl_FragCoord.xy - .5 * res) / res.y, whole = q;
+    // Frozen blocks keep the exact last picture. No blending, no drift.
+    if (hash(floor(q * vec2(6, 8)) + seed) < frozen) { o = texelFetch(before, ivec2(gl_FragCoord.xy), 0); return; }
+    int bump = 0;
+    for (int i = 0; i < 2; i++) {
+      int m = int(glitch[i].x); float s = glitch[i].y;
+      // Half the lines stay on the last picture.
+      if (m == 10 && mod(floor(gl_FragCoord.y / res.y * 80.), 2.) < 1.) { o = texelFetch(before, ivec2(gl_FragCoord.xy), 0); return; }
+      // Some blocks print in the wrong colours.
+      if (m == 11 && hash(floor(q * vec2(7, 5)) + s) < .3) bump = 1 + int(hash(vec2(s, 9)) * 3.);
+      q = bend(q, m, s);
+    }
+    // Melting: columns below a line repeat the pixel at that line.
+    float col = floor(q.x * 90.), line = .5 - melt * (.35 + .75 * hash(vec2(col, floor(col / 7.))));
+    vec2 from = vec2(q.x, melt > 0. && -q.y > line - .02 ? -line : q.y);
+    vec3 c = ink[0];
+    for (int i = 0; i < boxes; i++) {
+      vec2 e = q - box[i].xy; int cut = int(look[i].w);
+      if (cut == 2) e.x += e.y * .6;
+      vec2 d = abs(e) - box[i].zw; float in_ = cut == 1 ? length(e) - box[i].z : cut == 3 ? abs(e.x) + abs(e.y) - box[i].z : max(d.x, d.y);
+      if (in_ < 0.) {
+        vec2 l = (from - box[i].xy) * look[i].x + look[i].yz;
+        c = i > 0 && in_ > -.004 ? ink[(int(shift[i]) + 1) % 4] : paint(l, int(kind[i]), (int(shift[i]) + bump) % 4);
+      }
+    }
+    // The lead line: pitch is height, clearness is thickness, newest at the right. A riff makes it three strings.
+    float at = clamp((q.x * res.y / res.x + .5) * 64., 0., 62.99); int n = int(at);
+    vec2 a = lead[n], b = lead[n + 1];
+    if (a.y > 0. && b.y > 0.) {
+      float away = 9.;
+      for (float k = -1.; k < 1.5; k++) if (k == 0. || strings > .5) { float y = q.y - k * .05, lo = min(a.x, b.x), hi = max(a.x, b.x); away = min(away, max(lo - y, y - hi)); }
+      float w = .002 + .007 * min(b.y, 1.4);
+      if (away < w) c = ink[3]; else if (away < w + .005) c = ink[0];
+    }
+    // Lyrics stand in front of everything, but the same glitches tear them, except while they should be read. A thick edge keeps them readable on anything.
+    if (wordOn > .5) {
+      vec2 z = wordClear > .5 ? whole : q, at = vec2(z.x * res.y / res.x, z.y) + .5; vec4 w = texture(words, at); float edge = 0.;
+      for (int i = 0; i < 8; i++) edge = max(edge, texture(words, at + vec2(cos(float(i) * .785) * res.y / res.x, sin(float(i) * .785)) * .011).a);
+      if (w.a > .5) c = ink[w.r > .75 ? wordInk.x : wordInk.y]; else if (edge > .5) c = ink[wordInk.z];
+    }
+    o = vec4(c, 1);
+  }`);
+const show = program(FULLSCREEN, `
+  in vec2 uv; out vec4 o; uniform sampler2D page, type; uniform float split, flip; uniform vec2 res;
+  void main() {
+    vec2 d = vec2(split, 0);
+    vec3 c = vec3(texture(page, uv + d).r, texture(page, uv).g, texture(page, uv - d).b);
+    float t = texture(type, vec2(uv.x, 1. - uv.y)).a;
+    // Lettering turns black or white, whichever can be read on what is behind it.
+    c = mix(c, vec3(dot(c, vec3(.3, .6, .1)) > .45 ? 0. : 1.), t);
+    o = vec4(mix(c, 1. - c, flip), 1);
+  }`);
+
+const texture = (w, h, format = gl.RGBA8) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR); return t; };
+const target = t => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return f; };
+const type = document.createElement('canvas'), g = type.getContext('2d'), tiny = document.createElement('canvas'), tg = tiny.getContext('2d', { willReadFrequently: true });
+let W, H, made = [], smooth, formTex, formTo, wordTex, wordTo, pages, pageTo, typeTex;
+function resize() {
+  const d = Math.min(1.5, devicePixelRatio);
+  W = canvas.width = type.width = Math.max(1, Math.round(innerWidth * d));
+  H = canvas.height = type.height = Math.max(1, Math.round(innerHeight * d));
+  canvas.style.width = innerWidth + 'px';
+  canvas.style.height = innerHeight + 'px';
+  made.forEach(([kind, x]) => gl['delete' + kind](x));
+  smooth = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, smooth);
+  const rb = [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].map(([f, a]) => { const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, f, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, a, gl.RENDERBUFFER, r); return r; });
+  formTex = texture(W, H);
+  wordTex = texture(W, H);
+  pages = [texture(W, H), texture(W, H)];
+  typeTex = texture(W, H);
+  formTo = target(formTex);
+  wordTo = target(wordTex);
+  pageTo = pages.map(target);
+  made = [...[smooth, formTo, wordTo, ...pageTo].map(x => ['Framebuffer', x]), ...rb.map(x => ['Renderbuffer', x]), ...[formTex, wordTex, typeTex, ...pages].map(x => ['Texture', x])];
+  letterAt = -1;
+}
+
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = a => { const l = Math.hypot(...a); return a.map(v => v / l); };
+/** Camera at `eye` looking at the origin, rolled by `roll`. */
+function camera(eye, roll, zoom) {
+  const z = unit(eye), x0 = unit(cross([0, 1, 0], z)), y0 = cross(z, x0), c = Math.cos(roll), s = Math.sin(roll);
+  const x = x0.map((v, i) => v * c + y0[i] * s), y = y0.map((v, i) => v * c - x0[i] * s);
+  const f = zoom, a = f * H / W, n = 0.05, r = 60, p = (r + n) / (n - r), q = 2 * r * n / (n - r), t = [-dot(x, eye), -dot(y, eye), -dot(z, eye)];
+  return [x[0] * a, y[0] * f, z[0] * p, -z[0], x[1] * a, y[1] * f, z[1] * p, -z[1], x[2] * a, y[2] * f, z[2] * p, -z[2], t[0] * a, t[1] * f, t[2] * p + q, -t[2]];
+}
+
+let blood, state, spec, fine, formAt, asksAt, buffer, strokeBuffer;
+let now = 0, cutAt = -9, inksAt = -9, dropAt = -9, tier = 0, inks = INKS[0][0], boxes = [], letterAt = -1;
+let burst = 0, turnTo = 0, frozenTill = -9, splitTill = -9, kickAt = -9, signTill = 4, seed = 0, hushed = 0, cam, eye, yaw = 0.5, high = 0.4, dist = 4, roll = 0, variant = 1, flip = 0, beats = 0;
+// The body on show, how much of each there is, and when it last changed. `plan` is the layout.
+let shape = LIGHT, much = [1, 0, 0, 0, 0, 0, 0, 0], plan = '', pageNo = 0, cutBeat = 0, hitAt = new Array(10).fill(-9), taps = [];
+// Two glitches can be on at once.
+let glitches = [{ mode: 0, till: -9, seed: 0 }, { mode: 0, till: -9, seed: 0 }];
+// What each step looks like in this song. Kept, so a chorus comes back looking like the chorus.
+let looks = [], silent = 0;
+// The last two seconds of the lead line: height and strength, 64 of each in turn.
+const trace = new Float32Array(128);
+let lineAt = 0, riffAt = -9;
+// Speed. A hit throws everything into motion in one frame, then it brakes hard and glides, never quite stopping.
+// `flow` is the clock all movement runs on, `rush` how fast it still runs from the last hit, `way` which way the camera turns.
+let flow = 0, rush = 0, way = 1, turn = 0, snap = 0, snapZoom = 0, snapRoll = 0;
+const struck = new Array(10).fill(0);
+// When each thing last happened, for the row of lamps in the lettering.
+const lamps = { KICK: -9, SNARE: -9, HAT: -9, RIFF: -9, NOTE: -9, CHORD: -9, BEAT: -9, BAR: -9, BUILD: -9, GAP: -9, DROP: -9 };
+
+/** Swaps the colours, at most about twice a second: fast full-screen flashes can trigger seizures. */
+function recolour() {
+  if (now - inksAt < (calm.checked ? 4 : 0.5)) return;
+  const { set } = looks[tier];
+  inks = set[(set.indexOf(inks) + 1) % set.length];
+  inksAt = now;
+}
+
+/** A window onto the page. Unless zoomed it lines up with everything around it, like a lens over the form. `cut`: 0 box, 1 circle, 2 slanted, 3 diamond. */
+const box = (x, y, w, h, kind, shift = 0, zoom = 0, cut = 0) => ({ at: [x, y, w, h], look: zoom ? [zoom, 0, 0, cut] : [1, x, y, cut], kind, shift, off: [0, 0], from: 0 });
+const LAYOUTS = {
+  full: () => [],
+  lens: (a, o) => [box(span(-0.12, 0.12), 0, 0.3, 0.3, o(), 1)],
+  strips: (a, o) => [0, 2, 4].map(i => box((i + 0.5) / 5 * a - a / 2, 0, a / 10, 0.51, o(), 1)),
+  rows: (a, o) => [-0.34, 0, 0.34].map((y, i) => box(0, y, a / 2 + 0.01, 0.07, o(), 1 + i % 2)),
+  thirds: (a, o) => [-1, 0, 1].map(i => box(i * a / 3, 0, a / 6 + 0.001, 0.51, o(), i ? 0 : 1, 1.3)),
+  circle: (a, o) => [box(0, 0, 0.36, 0.36, o(), 1, 0, 1), box(0, 0, 0.17, 0.17, o(), 2, 0, 1)],
+  slant: (a, o) => [box(-a * 0.22, 0, 0.16, 0.51, o(), 1, 0, 2), box(a * 0.2, 0, 0.26, 0.51, o(), 2, 0, 2)],
+  diamond: (a, o) => [box(0, 0, 0.52, 0, o(), 1, 0, 3)],
+  windows: (a, o) => Array.from({ length: 7 }, (_, i) => box(span(-0.42, 0.42) * a, span(-0.36, 0.36), span(0.07, 0.2), span(0.05, 0.15), o(), i % 4, i % 2 ? span(0.8, 2.4) : 0)),
+  copies: (a, o) => { const k = o(); return Array.from({ length: 6 }, (_, i) => box(-0.36 * a + i * 0.13 * a, 0.3 - i * 0.12, 0.2, 0.14, k, 1 + i % 2, 1.8)); },
+  half: (a, o) => [box(a / 4, 0, a / 4 + 0.01, 0.51, o(), 1)],
+};
+/** A hard cut: new camera and a new layout, never the same layout twice running. */
+function cut(big) {
+  cutAt = now;
+  const a = W / H;
+  yaw += span(1, 5);
+  high = [span(-0.4, 0.8), span(0.45, 1.25), span(-0.4, 0.8), span(-0.4, 0.8), span(0.35, 0.95), span(-0.08, 0.08), span(0.25, 0.75), span(-0.4, 0.8)][shape];
+  roll = span(-0.4, 0.4);
+  dist = shape === TUNNEL ? 3 : STEPS[tier].far * (big ? 0.8 : span(0.95, 1.05)) * (shape === CITY ? 1.3 : 1);
+  const { prints, plans } = STEPS[tier], ground = pick(prints), others = prints.length > 1 ? prints.filter(p => p !== ground) : prints;
+  const names = big ? ['full'] : plans;
+  plan = pick(names.length > 1 ? names.filter(n => n !== plan) : names);
+  boxes = [box(0, 0, a / 2 + 0.01, 0.51, ground), ...LAYOUTS[plan](a, () => pick(others))];
+  // Windows fly in one after another, along one axis each, and brake into place.
+  boxes.forEach((b, i) => {
+    if (!i || tier < 2 || calm.checked) return;
+    b.off[i % 2] = (rnd() < 0.5 ? -1 : 1) * (0.2 + tier * 0.15);
+    b.from = now + i * 0.03;
+  });
+  snap = 1;
+  snapZoom = (rnd() < 0.5 ? -1 : 1) * tier * 0.07;
+  snapRoll = span(-0.18, 0.18) * tier;
+  letterAt = -1;
+}
+/** Moves on to this step's next body. The first time a step is reached, the sound decides its order and two palettes. */
+function reshape(s) {
+  if (!looks[tier]) {
+    const fit = { [MACHINE]: 1.1 - s[FULL], [BLADE]: 2, [CITY]: 0.4 + s[BASS] * 1.2, [TUNNEL]: 0.4 + s[BUSY], [WAVE]: 0.4 + s[BRIGHT], [RIBBON]: 1 - s[BUSY] * 0.6, [FLOWER]: 2, [LIGHT]: 1 };
+    const order = STEPS[tier].bodies.map(k => [k, fit[k] + rnd() * 0.3]).sort((a, b) => b[1] - a[1]).map(p => p[0]);
+    looks[tier] = { order: order.slice(0, 3), set: [...INKS[tier]].sort(() => rnd() - 0.5).slice(0, 2), next: 0 };
+  }
+  const look = looks[tier];
+  shape = look.order[look.next++ % look.order.length];
+  pageNo = 0;
+}
+/** Switches a glitch on for `long` seconds. */
+const glitch = (slot, mode, long) => { glitches[slot] = { mode, till: now + long, seed: Math.floor(rnd() * 97) }; };
+
+/** Tiny technical lettering. The numbers are real: what Blood hears, and which form that makes. */
+function lettering(s) {
+  const big = now - dropAt < 1, u = H / 720, line = (x, y, w, h) => g.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = '#000';
+  // The sign shows when the form has just become something else, and on a drop.
+  if (now < signTill && !$('words').checked) {
+    // Drawn very small, then blown up without smoothing, for the pixel look.
+    tiny.width = tiny.height = 22;
+    tg.font = '900 20px "Yu Gothic UI", "Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP", sans-serif';
+    tg.textBaseline = 'top';
+    tg.fillText(SIGNS[shape], 1, 0);
+    const size = Math.round((big ? 0.62 : 0.36) * H / 22), d = tg.getImageData(0, 0, 22, 22).data;
+    for (let i = 0; i < 484; i++) if (d[i * 4 + 3] > 110) g.fillRect(Math.round(0.06 * W) + (i % 22) * size, Math.round(0.2 * H) + Math.floor(i / 22) * size, size, size);
+  }
+  g.font = `600 ${Math.round(11 * u)}px ui-monospace, Consolas, monospace`;
+  g.textBaseline = 'top';
+  const rows = [['NOISE', s[FULL]], ['HITS', s[BUSY]], ['TREBLE', s[BRIGHT]], ['BASS', s[BASS]], ['LEAD', s[LEAD]]];
+  rows.forEach(([n, v], i) => {
+    const x = 22 * u, y = (44 + i * 15) * u;
+    g.fillText(`${n.padEnd(8)}${v.toFixed(2)}`, x, y);
+    line(x + 88 * u, y + 5 * u, v * 60 * u, 3 * u);
+  });
+  // Five blocks: how intense Blood says it is.
+  g.fillText(STEPS[tier].name, 22 * u, 22 * u);
+  for (let i = 0; i < 5; i++) line((66 + i * 17) * u, (i <= tier ? 20 : 30) * u, 13 * u, (i <= tier ? 13 : 3) * u);
+  Object.entries(lamps).forEach(([n, at], i) => {
+    const x = (22 + i * 52) * u, y = H - 34 * u;
+    if (now - at < 0.18) line(x, y - 8 * u, 40 * u, 5 * u);
+    g.fillText(n, x, y);
+  });
+  // Ten bars, low to high: the pitch ranges, lit as each is hit.
+  hitAt.forEach((at, i) => { const h = now - at < 0.12 ? 26 : 4; line((22 + i * 11) * u, H - (52 + h) * u, 7 * u, h * u); });
+  if (s[BPM]) g.fillText(`${s[BPM].toFixed(0)} BPM`, W - 168 * u, 22 * u);
+  // A ring that fills once a bar, large when there is little else to watch.
+  if (s[BPM]) {
+    const size = (tier < 2 ? 58 : 24) * u, x = W - 40 * u - size, y = H - 40 * u - size;
+    g.strokeStyle = '#000';
+    for (const [wide, far] of [[1, 1], [tier < 2 ? 14 : 7, ((beats + 3) % 4 + s[PHASE]) / 4]]) { g.lineWidth = wide * u; g.beginPath(); g.arc(x, y, size, -Math.PI / 2, -Math.PI / 2 + far * Math.PI * 2); g.stroke(); }
+  }
+  // A pointer that sits at the melody's pitch.
+  line(W - 34 * u, H * (0.85 - 0.7 * s[PITCH]), 34 * u, 3 * u);
+  g.fillText(`${now.toFixed(2)}s`, W - 90 * u, 22 * u);
+  // Sixteen marks, one filled per beat: a full row means a big cut.
+  if (s[BPM]) for (let i = 0; i < 16; i++) { const x = W - (16 - i) * 11 * u - 22 * u; if (i < beats % 16 || (beats && beats % 16 === 0)) line(x, 42 * u, 7 * u, 12 * u); else line(x, 52 * u, 7 * u, 2 * u); }
+}
+
+let last = 0, side = 0, readable = false;
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000));
+  last = t;
+  if (!stepped) step(dt, analyser);
+}
+
+let stepped = false;
+/** Lets check.js drive the page frame by frame instead of the clock. */
+export const takeOver = on => { stepped = on; };
+export const clock = () => now;
+/** Listens to `ear` and draws the next frame, `dt` seconds on. */
+export function step(dt, ear) {
+  const still = calm.checked;
+  now += dt;
+  ear?.getByteFrequencyData(new Uint8Array(blood.memory.buffer, spec, BINS));
+  blood.vis_hear(state, STATE, spec, BINS, dt);
+  ear?.fine.getByteFrequencyData(new Uint8Array(blood.memory.buffer, fine, BINS));
+  blood.vis_lead(state, STATE, fine, BINS, dt);
+  const s = new Float32Array(blood.memory.buffer, state, 64).slice();
+  const ease = (v, to, rate) => v + (to - v) * Math.min(1, dt * rate);
+
+  silent = s[LEVEL] < 0.01 ? silent + dt : 0;
+  // A long silence means a new song, which gets a new set of looks.
+  if (silent > 2.5 && silent - dt <= 2.5) { looks = tier ? [] : [looks[0]]; if (!looks[tier]) reshape(s); }
+  const changed = s[TIER] !== tier, risen = s[TIER] > tier;
+  tier = s[TIER];
+  const rule = STEPS[tier], soft = tier < 2;
+  if (!looks[tier] && !changed) reshape(s);
+  const hits = new Float32Array(blood.memory.buffer, state + HITS * 4, 10);
+  // Heavy low parts swing back slowly, light high ones flick.
+  hits.forEach((h, i) => { if (h) hitAt[i] = now; struck[i] = h ? rule.reach : struck[i] * Math.exp(-dt * (7 + i * 1.5)); });
+  const push = power => { rush = Math.max(rush, power * rule.rush * (still ? 0.3 : 1)); };
+  const back = hushed && !s[HUSH];
+  hushed = s[HUSH];
+  if (s[DROP] && !soft) {
+    dropAt = now; burst = 1.6; variant++; seed++;
+    splitTill = now + 0.13; frozenTill = now + 0.3; signTill = now + 1;
+    flip = still ? 0 : 1;
+    inksAt = -9;
+    reshape(s);
+    recolour();
+    cut(true);
+    push(2);
+    if (!still) glitch(0, 5, 0.25);
+  } else if (changed) {
+    variant++; seed++; burst = risen ? 0.3 + tier * 0.15 : 0; frozenTill = risen && !soft ? now + 0.2 : -9; signTill = now + 1.6; inksAt = -9;
+    reshape(s);
+    recolour();
+    cut(false);
+  } else if (back) {
+    cut(false);
+  } else if (s[GAP]) {
+    // The music stopped dead: so does the page, down to one bare outline until it comes back.
+    boxes = [box(0, 0, W / H / 2 + 0.01, 0.51, tier ? 5 : 6)];
+    signTill = -9;
+  } else if (!s[HUSH]) {
+    // The same sound always does the same thing, and `force` makes it bigger as the music gets harder.
+    // Kick: the page punches in, and columns jump. Snare: slabs tear sideways. Hat: windows change ink.
+    const long = 0.05 + tier * 0.025, broken = !still && rule.force > 0;
+    if (s[KICK]) { kickAt = now; way = 1; push(1); if (broken && tier > 2) glitch(1, 2, long * 0.7); }
+    // The kick swings the camera one way and the snare throws it back, windows with it.
+    if (s[SNARE]) { way = -1; push(0.8); if (!still && !soft) boxes.forEach((b, i) => { if (i) b.off[0] += (i % 2 ? 0.1 : -0.1) * rule.force; }); }
+    if (s[SNARE] && broken) { glitch(0, 1, long); if (tier === 4) burst = Math.max(burst, 0.22); }
+    if (s[HAT]) for (const b of boxes.slice(1)) b.shift = b.shift === 1 ? 2 : 1;
+    if (s[HAT] && broken && tier === 4 && now > glitches[1].till) glitch(1, 11, 0.06);
+    // A quiet page holds still, and each note of the tune swaps a few blocks of it for a moment.
+    if (s[NOTE] && tier === 1 && !still) glitch(0, 3, 0.07);
+    // A fast fill: the picture sticks.
+    if (s[KICK] || s[SNARE]) taps = [...taps.filter(t => now - t < 0.6), now];
+    if (broken && taps.length >= 4) { glitch(0, 7, 0.2); if (tier === 4) glitch(1, 10, 0.2); taps = []; }
+    // Chord: the step's other palette.
+    if (s[CHORD]) { recolour(); if (broken && tier > 2) glitch(0, 9, long); }
+    if (s[BEAT]) { beats++; turnTo += 0.15 + tier * 0.1; }
+    if (s[BEAT] && beats % 4 === 0) { lamps.BAR = now; if (!soft) variant++; }
+    // At full power every eighth bar opens with a mirrored beat.
+    if (s[BEAT] && beats % 32 === 0 && broken && tier === 4) glitch(1, 4, 60 / s[BPM]);
+    // Pages turn on the beat, sooner the harder the music is. Without a beat, half a second counts as one.
+    const slow = still ? 2 : 1, since = now - cutAt, late = since > rule.beats * 0.5 * slow + 1.5;
+    if (since > 0.65 * slow && !readable && ((s[BEAT] && beats - cutBeat >= rule.beats * slow) || (soft && s[CHORD] && since > 5) || late)) {
+      cutBeat = beats;
+      pageNo++;
+      if (pageNo >= rule.pages) { reshape(s); if (!soft) { signTill = now + 0.7; if (!still) frozenTill = now + 0.1; seed++; } }
+      if (pageNo % 2 === 0) recolour();
+      cut(false);
+    }
+  }
+  // Outside the chain above, so a word can land on any hit, drops included.
+  const word = words.move(dt, now, { kick: s[KICK] || s[DROP], snare: s[SNARE], note: s[NOTE], beat: s[BEAT], lead: s[LEAD] }, W / H, still);
+  readable = word.readable;
+  if (word.slam) {
+    // The page turns with it: the word lands as part of the beat, not after the voice.
+    if (now - cutAt > 0.3) { cutBeat = beats; cut(false); }
+    kickAt = now; push(1.5); frozenTill = -9;
+    glitches.forEach(x => { x.till = Math.min(x.till, now + 0.08); });
+    if (!still && tier > 1) splitTill = now + 0.09;
+  }
+  for (const [n, slot] of [['KICK', KICK], ['SNARE', SNARE], ['HAT', HAT], ['RIFF', RIFF], ['NOTE', NOTE], ['CHORD', CHORD], ['BEAT', BEAT], ['GAP', GAP], ['DROP', DROP]]) if (s[slot]) lamps[n] = now;
+  if (s[BUILD] > 0.35) lamps.BUILD = now;
+  // A line only shows for a clear lead, and a long held note swells it.
+  if (now - lineAt > 1 / 32) {
+    lineAt = now;
+    trace.copyWithin(0, 2);
+    trace.set([(s[PITCH] - 0.5) * 0.85, s[LEAD] > 0.25 ? s[LEAD] * (0.4 + s[RICH] * 0.6) + Math.min(1, s[HOLDS] * 0.6) * s[LEAD] : 0], 126);
+  }
+  if (s[RIFF]) { riffAt = now; push(0.5); }
+  burst = ease(burst, 0, now - dropAt < 0.12 ? 0 : 4);
+  flip = now - dropAt < 0.1 ? flip : 0;
+  const since = now - kickAt, punch = (still ? 0.3 : 1) * rule.punch * Math.exp(-since * 9);
+  // The last part of the beat before a page turn winds up: the camera draws back and speeds up into the cut.
+  const next = s[BPM] && beats - cutBeat + 1 >= rule.beats * (still ? 2 : 1) ? Math.max(0, (s[PHASE] - 0.55) / 0.45) ** 2 : 0;
+  // The clock itself: at rest, plus the last hit dying away, plus the wind-up and any build-up. In a gap it stops dead.
+  const speed = s[HUSH] || s[GAP] ? 0 : rule.rest + rush + (next * 0.4 + s[BUILD] * 0.6) * rule.rush * (still ? 0.3 : 1);
+  rush *= Math.exp(-dt * (rush > rule.rush * 0.4 ? 14 : 3.5));
+  flow += dt * speed;
+  yaw += dt * rule.spin * speed * way;
+  turn += (turnTo - turn) * (1 - Math.exp(-dt * 10));
+  snap *= Math.exp(-dt * (snap > 0.4 ? 16 : 5));
+  for (const b of boxes) if (now >= b.from) b.off = b.off.map(v => v * Math.exp(-dt * (Math.abs(v) > 0.12 ? 16 : 5)));
+  // Hard bodies snap into each other in a few frames, soft ones grow.
+  const goal = soft ? 2.5 : 22;
+  much = much.map((m, i) => { const to = i === shape ? 1 : 0; return Math.abs(m - to) < 0.02 ? to : ease(m, to, goal); });
+  const asks = new Float32Array(blood.memory.buffer, asksAt, 56);
+  asks.set([...much.slice(0, 4), flow, burst < 0.02 ? 0 : burst, s[BASS], s[BRIGHT], variant % 64, turn]);
+  asks.set(new Float32Array(blood.memory.buffer, state + BANDS * 4, 32).map(v => v * (0.35 + s[POWER] * 0.9)), 10);
+  asks.set([...struck, ...much.slice(4)], 42);
+  blood.vis_form(formAt, FLOATS, asksAt, 56);
+
+  // A build-up closes in.
+  const far = dist * (1.08 - s[POWER] * 0.16) * (1 - punch) * (1 - s[BUILD] * 0.35) * (1 + next * 0.12 + snap * snapZoom) * Math.max(1, H / W * 1.1);
+  // Inside the tunnel the camera only sways.
+  const facing = shape === TUNNEL ? Math.PI / 2 + Math.sin(yaw) * 0.12 : yaw;
+  eye = [Math.cos(facing) * Math.cos(high) * far, Math.sin(high) * far, Math.sin(facing) * Math.cos(high) * far];
+  // A bent note leans the whole picture.
+  cam = camera(eye, roll + snap * snapRoll + Math.max(-0.35, Math.min(0.35, s[BENT] * 0.6)), 1.7);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(blood.memory.buffer, formAt, FLOATS));
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, smooth);
+  gl.viewport(0, 0, W, H);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(solid.p);
+  gl.uniformMatrix4fv(solid.u('cam'), false, cam);
+  gl.uniform3fv(solid.u('eye'), eye);
+  gl.uniform1fv(solid.u('hits'), struck);
+  gl.drawArrays(gl.TRIANGLES, 0, VERTS);
+  gl.disable(gl.DEPTH_TEST);
+  gl.disableVertexAttribArray(0);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, smooth);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, formTo);
+  gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+
+  if (word.on) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, smooth);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(stroke.p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, strokeBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, words.data);
+    for (const i of [0, 1]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16); gl.vertexAttribDivisor(i, 1); }
+    gl.uniform2f(stroke.u('lean'), word.yaw, word.pitch);
+    gl.uniform1f(stroke.u('roll'), snap * snapRoll * 0.5);
+    gl.uniform1f(stroke.u('wide'), W / H);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, word.count);
+    for (const i of [0, 1]) { gl.vertexAttribDivisor(i, 0); gl.disableVertexAttribArray(i); }
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, smooth);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, wordTo);
+    gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  }
+  canvas.dataset.word = word.word;
+
+  const bind = (unit, tex, prog, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(prog.u(name), unit); };
+  side ^= 1;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, pageTo[side]);
+  gl.useProgram(page.p);
+  bind(0, formTex, page, 'form');
+  bind(1, pages[side ^ 1], page, 'before');
+  bind(2, wordTex, page, 'words');
+  gl.uniform1f(page.u('wordOn'), word.on ? 1 : 0);
+  // Torn as it lands, then whole for long enough to read.
+  const clear = readable && word.age > 0.09;
+  gl.uniform1f(page.u('wordClear'), clear ? 1 : 0);
+  // Front: whichever ink stands out most from the ground. Edge: the ground itself.
+  const light = i => inks[i * 3] * 0.3 + inks[i * 3 + 1] * 0.6 + inks[i * 3 + 2] * 0.1, by = [1, 2, 3].sort((a, b) => Math.abs(light(b) - light(0)) - Math.abs(light(a) - light(0)));
+  gl.uniform3i(page.u('wordInk'), by[0], by[1], 0);
+  gl.uniform2f(page.u('res'), W, H);
+  gl.uniform3fv(page.u('ink'), inks);
+  gl.uniform4fv(page.u('box'), boxes.flatMap(b => [b.at[0] + b.off[0], b.at[1] + b.off[1], b.at[2], b.at[3]]));
+  gl.uniform4fv(page.u('look'), boxes.flatMap(b => b.look[0] === 1 ? [1, b.look[1] + b.off[0], b.look[2] + b.off[1], b.look[3]] : b.look));
+  gl.uniform1fv(page.u('kind'), boxes.map(b => b.kind));
+  gl.uniform1fv(page.u('shift'), boxes.map(b => b.shift));
+  gl.uniform1i(page.u('boxes'), boxes.length);
+  gl.uniform1f(page.u('tick'), Math.floor(now * 14) % 997);
+  gl.uniform1f(page.u('seed'), seed % 97);
+  gl.uniform1f(page.u('force'), rule.force);
+  gl.uniform2fv(page.u('lead'), trace);
+  gl.uniform1f(page.u('strings'), now - riffAt < 0.12 ? 1 : 0);
+  gl.uniform2fv(page.u('glitch'), glitches.flatMap(x => [now < x.till && !(clear && x.mode === 10) ? x.mode : 0, x.seed]));
+  gl.uniform1f(page.u('frozen'), now < frozenTill && !clear ? 0.45 : 0);
+  gl.uniform1f(page.u('melt'), s[BUILD] > 0.35 ? Math.floor(s[BUILD] * 8) / 8 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.useProgram(show.p);
+  bind(0, pages[side], show, 'page');
+  bind(1, typeTex, show, 'type');
+  if (now - letterAt > 0.07 || letterAt < 0) { letterAt = now; lettering(s); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, type); }
+  gl.uniform1f(show.u('split'), !still && now < splitTill ? 0.012 : 0);
+  gl.uniform1f(show.u('flip'), flip);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  canvas.dataset.form = NAMES[shape];
+  canvas.dataset.step = tier;
+}
+
+let idle;
+const wake = () => {
+  document.body.classList.remove('idle');
+  clearTimeout(idle);
+  // Nothing playing yet: look again later, since a source can take a while to start.
+  idle = setTimeout(() => $('stop').hidden ? wake() : document.body.classList.add('idle'), 2500);
+};
+['pointermove', 'pointerdown', 'keydown'].forEach(e => addEventListener(e, wake));
+
+try {
+  blood = (await WebAssembly.instantiateStreaming(fetch('vis.wasm'))).instance.exports;
+  blood.__wasm_call_ctors?.();
+  const alloc = n => { const p = blood.blood_alloc(n, 16) >>> 0; if (!p) throw new Error('out of memory'); new Uint8Array(blood.memory.buffer, p, n).fill(0); return p; };
+  state = alloc(STATE * 4);
+  spec = alloc(BINS); fine = alloc(BINS);
+  asksAt = alloc(56 * 4);
+  formAt = alloc(FLOATS * 4);
+  buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, FLOATS * 4, gl.STREAM_DRAW);
+  strokeBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, strokeBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, words.data.byteLength, gl.STREAM_DRAW);
+  $('words').onchange = e => {
+    words.reset();
+    const say = (m, failed) => { $('note').textContent = m; if (failed) e.target.checked = false; };
+    lyrics(e.target.checked, got => words.hear(got, now), say).catch(x => say(`Lyrics could not start: ${x.message}`, true));
+  };
+  new Float32Array(blood.memory.buffer, state, STATE)[FORM] = 1;
+  resize();
+  cut(false);
+  addEventListener('resize', () => { resize(); cut(false); });
+  requestAnimationFrame(frame);
+  wake();
+} catch (e) {
+  $('note').textContent = `Could not start: ${e.message}. Run build.ps1 first?`;
+  throw e;
+}

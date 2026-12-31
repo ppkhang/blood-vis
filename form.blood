@@ -1,0 +1,223 @@
+namespace form
+
+// One 3D form made of curved strips. Each strip has a place in eight different bodies, and the page's
+// weights blend between them: light (beams), flower (petals), machine (rings), blade (spikes),
+// city (towers), tunnel (plates), wave (broken ground) and ribbon (a knot).
+pub const STRIPS: u64 = 56
+pub const LONG: u64 = 24
+pub const WIDE: u64 = 8
+/// Floats written: every cell of every strip is two triangles of x, y, z, tag.
+pub const FLOATS: u64 = 258048
+const TAU: f32 = 6.2831853f32
+
+// What the page passes in: four weights, then these, then 32 bands.
+const TIME: u64 = 4
+const BURST: u64 = 5
+const BASS: u64 = 6
+const BRIGHT: u64 = 7
+const VARIANT: u64 = 8
+const TURN: u64 = 9
+const BANDS: u64 = 10
+// After the bands: how hard each of ten pitch ranges was just hit, then the weights of the last four bodies.
+const HITS: u64 = 42
+const MORE: u64 = 52
+
+@export("vis_form")
+pub fn form(mut out: [f32], c: [f32]) { build(mut out, c) }
+
+/// Builds the form for one frame. The whole part of a vertex's tag is its strip, the fraction is random per cell.
+pub fn build(mut out: [f32], c: [f32]) {
+    let row: u64 = WIDE + 1
+    let grid: Vec<f32> = Vec.filled((LONG + 1) * (WIDE + 1) * 3, 0.0f32)
+    let p: Vec<f32> = Vec.filled(3, 0.0f32)
+    let to: u64 = 0
+    for g in 0..STRIPS {
+        // Strips run from low pitch to high, so a sound always moves the same place on a body.
+        let flick: f32 = c[HITS + g * 10 / STRIPS] * 0.28f32
+        for i in 0..LONG + 1 {
+            for j in 0..WIDE + 1 {
+                let u: f32 = i.to_f32() / LONG.to_f32()
+                let v: f32 = j.to_f32() / WIDE.to_f32() * 2.0f32 - 1.0f32
+                for k: u64 in 0..3 { p[k] = 0.0f32 }
+                if c[0] > 0.01f32 { light(mut p, c, g, u, v) }
+                if c[1] > 0.01f32 { flower(mut p, c, g, u, v) }
+                if c[2] > 0.01f32 { machine(mut p, c, g, u, v) }
+                if c[3] > 0.01f32 { blade(mut p, c, g, u, v) }
+                if c[MORE] > 0.01f32 { city(mut p, c, g, u, v) }
+                if c[MORE + 1] > 0.01f32 { tunnel(mut p, c, g, u, v) }
+                if c[MORE + 2] > 0.01f32 { wave(mut p, c, g, u, v) }
+                if c[MORE + 3] > 0.01f32 { ribbon(mut p, c, g, u, v) }
+                for k: u64 in 0..3 { grid[(i * row + j) * 3 + k] = p[k] }
+            }
+        }
+        for i in 0..LONG {
+            for j in 0..WIDE {
+                let a: u64 = (i * row + j) * 3
+                let b: u64 = a + 3
+                let d: u64 = a + row * 3
+                let e: u64 = d + 3
+                let h: f32 = chance((g * 512 + i * 16 + j) * 5)
+                // A burst throws every cell outwards at its own speed and shrinks it to a shard.
+                let push: f32 = c[BURST] * (0.15f32 + h * h * 1.6f32) + flick
+                let size: f32 = 1.0f32 - std.f32.min(0.6f32, c[BURST] * 0.7f32)
+                let corners: [u64; 6] = [a, b, d, d, b, e]
+                for q: u64 in 0..6 {
+                    for k: u64 in 0..3 {
+                        let mid: f32 = (grid[a + k] + grid[b + k] + grid[d + k] + grid[e + k]) * 0.25f32
+                        let stray: f32 = (chance((g * 512 + i * 16 + j) * 5 + 1 + k) - 0.5f32) * c[BURST] * 0.7f32
+                        out[to + k] = mid * (1.0f32 + push) + stray + (grid[corners[q] + k] - mid) * size
+                    }
+                    out[to + 3] = g.to_f32() + h * 0.98f32
+                    to += 4
+                }
+            }
+        }
+    }
+}
+
+/// A few hair-thin beams crossing at the centre.
+fn light(mut p: [f32], c: [f32], g: u64, u: f32, v: f32) {
+    let line: u64 = g / 12
+    let seed: u64 = line * 8 + c[VARIANT].to_u64() * 101
+    let tilt: f32 = chance(seed) * TAU + c[TIME] * 0.05f32
+    let lean: f32 = (chance(seed + 1) - 0.5f32) * 2.4f32
+    let along: f32 = (u * 2.0f32 - 1.0f32) * (1.2f32 + chance(seed + 2) * 2.4f32)
+    let loose: f32 = (0.004f32 + c[BANDS + line * 6] * 0.12f32) * std.f32.abs(along)
+    let ox: f32 = (chance(g * 8 + 3) - 0.5f32) * loose
+    let oy: f32 = (chance(g * 8 + 4) - 0.5f32) * loose
+    let thin: f32 = v * 0.007f32
+    p[0] = p[0] + c[0] * (std.f32.cos(tilt) * std.f32.cos(lean) * along + ox - std.f32.sin(tilt) * thin)
+    p[1] = p[1] + c[0] * (std.f32.sin(lean) * along + oy + thin)
+    p[2] = p[2] + c[0] * (std.f32.sin(tilt) * std.f32.cos(lean) * along + ox + std.f32.cos(tilt) * thin)
+}
+
+/// A flower: inner petals stand up, outer ones lie open, and all of them breathe.
+fn flower(mut p: [f32], c: [f32], g: u64, u: f32, v: f32) {
+    // Bass moves the big outer petals, treble the small inner ones.
+    let t: f32 = 1.0f32 - (g.to_f32() + 0.5f32) / STRIPS.to_f32()
+    let around: f32 = g.to_f32() * 2.39996f32 + c[TIME] * 0.12f32
+    let band: f32 = c[BANDS + g * 32 / STRIPS]
+    let long: f32 = 0.35f32 + 1.35f32 * std.f32.sqrt(t) + band * 0.5f32
+    let wide: f32 = std.f32.sin(3.14159f32 * std.f32.pow(u, 0.75f32)) * (0.14f32 + 0.3f32 * t) * (1.0f32 + c[BASS] * 0.4f32)
+    let rise: f32 = 1.45f32 - 1.5f32 * t - u * (0.5f32 + 0.7f32 * t) + std.f32.sin(c[TIME] * 0.9f32 + t * 9.0f32) * 0.12f32
+    let away: f32 = u * long * std.f32.cos(rise)
+    let ripple: f32 = std.f32.sin(v * 4.0f32 + u * 9.0f32 - c[TIME] * 2.5f32) * (0.01f32 + 0.05f32 * c[BRIGHT]) * u
+    let up: f32 = u * long * std.f32.sin(rise) + v * v * wide * 0.4f32 + ripple - 0.25f32
+    let cs: f32 = std.f32.cos(around)
+    let sn: f32 = std.f32.sin(around)
+    p[0] = p[0] + c[1] * (cs * away - sn * v * wide)
+    p[1] = p[1] + c[1] * up
+    p[2] = p[2] + c[1] * (sn * away + cs * v * wide)
+}
+
+/// Toothed rings nested on different axes, turning in steps.
+fn machine(mut p: [f32], c: [f32], g: u64, u: f32, v: f32) {
+    let ring: u64 = g % 4
+    let part: f32 = (g / 4).to_f32()
+    let band: f32 = c[BANDS + g * 32 / STRIPS]
+    let way: f32 = if ring % 2 == 0 { 1.0f32 } else { -1.0f32 }
+    let angle: f32 = (part + u * 0.8f32) / 14.0f32 * TAU + way * c[TURN] * (0.6f32 - ring.to_f32() * 0.1f32)
+    let tooth: f32 = if std.f32.fract(u * 4.0f32) < 0.5f32 { 0.0f32 } else { 0.07f32 }
+    let thick: f32 = 0.03f32 + 0.07f32 * c[BASS]
+    // `v` walks once around a square, which makes each part a solid bar.
+    let q: f32 = (v + 1.0f32) * 2.0f32
+    let far: f32 = 0.42f32 + ring.to_f32() * 0.36f32 + square(q) * (thick * 1.6f32 + tooth) + band * band * 0.22f32
+    let flat: f32 = square(q + 1.0f32) * (0.08f32 + thick + band * 0.12f32)
+    let x: f32 = std.f32.cos(angle) * far
+    let y: f32 = std.f32.sin(angle) * far
+    if ring == 0 || ring == 3 {
+        p[0] = p[0] + c[2] * x
+        p[1] = p[1] + c[2] * y
+        p[2] = p[2] + c[2] * flat
+    } else if ring == 1 {
+        p[0] = p[0] + c[2] * flat
+        p[1] = p[1] + c[2] * x
+        p[2] = p[2] + c[2] * y
+    } else {
+        p[0] = p[0] + c[2] * x
+        p[1] = p[1] + c[2] * flat
+        p[2] = p[2] + c[2] * y
+    }
+}
+
+/// One side of a square walked with `q` from 0 to 4 (and round again).
+fn square(q: f32) -> f32 {
+    let at: f32 = std.f32.fract(q * 0.25f32) * 4.0f32
+    std.f32.max(-0.5f32, std.f32.min(0.5f32, std.f32.abs(at - 2.0f32) - 1.0f32)) * 2.0f32
+}
+
+/// Jagged spikes in every direction; each one's length follows its own band.
+fn blade(mut p: [f32], c: [f32], g: u64, u: f32, v: f32) {
+    let h: f32 = chance(g * 3 + c[VARIANT].to_u64() * 977)
+    let dy: f32 = 2.0f32 * (g.to_f32() + 0.5f32) / STRIPS.to_f32() - 1.0f32
+    let flat: f32 = std.f32.sqrt(1.0f32 - dy * dy)
+    let around: f32 = g.to_f32() * 2.39996f32 + c[VARIANT]
+    let cs: f32 = std.f32.cos(around)
+    let sn: f32 = std.f32.sin(around)
+    let long: f32 = (0.45f32 + 1.5f32 * h * h) * (0.7f32 + c[BANDS + g * 32 / STRIPS] * 0.9f32)
+    let notch: f32 = if std.f32.fract(u * 4.0f32 + h) < 0.35f32 { 0.55f32 } else { 1.0f32 }
+    let wide: f32 = (0.12f32 + 0.22f32 * c[BASS]) * (1.0f32 - u) * std.f32.min(1.0f32, 0.3f32 + u * 5.0f32) * notch
+    // Bends at hard corners, not curves.
+    let kink: f32 = (std.f32.abs(std.f32.fract(u * 1.5f32 + h) - 0.5f32) - 0.25f32) * 0.35f32 * (h - 0.3f32) * u
+    let out: f32 = 0.08f32 + u * long
+    let side: f32 = v * wide + kink
+    let ridge: f32 = (1.0f32 - std.f32.abs(v)) * wide * 0.7f32
+    p[0] = p[0] + c[3] * (flat * cs * out - sn * side - dy * cs * ridge)
+    p[1] = p[1] + c[3] * (dy * out + flat * ridge)
+    p[2] = p[2] + c[3] * (flat * sn * out + cs * side - dy * sn * ridge)
+}
+
+/// Adds a body's point, scaled by how much of that body is wanted.
+fn put(mut p: [f32], by: f32, x: f32, y: f32, z: f32) {
+    p[0] = p[0] + by * x
+    p[1] = p[1] + by * y
+    p[2] = p[2] + by * z
+}
+
+/// A block of towers, each as tall as its band is loud.
+fn city(mut p: [f32], c: [f32], g: u64, u: f32, v: f32) {
+    let q: f32 = (v + 1.0f32) * 2.0f32
+    let h: f32 = chance(g * 5 + c[VARIANT].to_u64() * 733)
+    // The last row of cells folds in to make the roof.
+    let half: f32 = if u > 0.97f32 { 0.0f32 } else { 0.1f32 + 0.09f32 * h }
+    let tall: f32 = 0.12f32 + h * 0.35f32 + c[BANDS + g * 32 / STRIPS] * (0.5f32 + h) + c[HITS + g * 10 / STRIPS] * 0.5f32
+    put(mut p, c[MORE],
+        ((g / 7).to_f32() - 3.5f32) * 0.42f32 + square(q) * half,
+        std.f32.min(1.0f32, u * 1.0435f32) * tall - 0.6f32,
+        ((g % 7).to_f32() - 3.0f32) * 0.42f32 + square(q + 1.0f32) * half)
+}
+
+/// Rings of plates rushing past; the page looks down the middle.
+fn tunnel(mut p: [f32], c: [f32], g: u64, u: f32, v: f32) {
+    let ring: u64 = g % 7
+    let way: f32 = if ring % 2 == 0 { 1.0f32 } else { -1.0f32 }
+    let angle: f32 = ((g / 7).to_f32() + (v * 0.43f32 + 0.5f32)) / 8.0f32 * TAU + way * c[TURN] * 0.5f32 + c[VARIANT]
+    let far: f32 = 1.15f32 - c[BANDS + g * 32 / STRIPS] * 0.4f32 * u + c[BASS] * 0.2f32
+    let deep: f32 = std.f32.fract((ring.to_f32() + c[TIME] * 1.1f32) / 7.0f32) * 11.0f32
+    put(mut p, c[MORE + 1], std.f32.cos(angle) * far, std.f32.sin(angle) * far, 3.6f32 - deep - u * 1.25f32)
+}
+
+/// Ground broken into blocks that jump up and down in hard steps.
+fn wave(mut p: [f32], c: [f32], g: u64, u: f32, v: f32) {
+    let cell: u64 = std.f32.min(11.0f32, u * 12.0f32).to_u64()
+    let pair: u64 = g / 2
+    let h: f32 = chance(pair * 64 + cell + c[VARIANT].to_u64() * 977)
+    let up: f32 = c[BANDS + g * 32 / STRIPS] * h * h * 1.7f32 + c[HITS + g * 10 / STRIPS] * 0.2f32
+    put(mut p, c[MORE + 2], (g.to_f32() + v * 0.5f32 + 0.5f32) / STRIPS.to_f32() * 4.6f32 - 2.3f32, up - 0.45f32, (u - 0.5f32) * 4.0f32)
+}
+
+/// One flat band tied in a knot, twisting; loud pitches widen their stretch of it.
+fn ribbon(mut p: [f32], c: [f32], g: u64, u: f32, v: f32) {
+    let t: f32 = (g.to_f32() + u) / STRIPS.to_f32() * TAU
+    let twist: f32 = t * (3.0f32 + (c[VARIANT].to_u64() % 4).to_f32()) + c[TURN] + c[TIME] * 0.5f32
+    let wide: f32 = v * (0.07f32 + c[BANDS + g * 32 / STRIPS] * 0.3f32 + c[BASS] * 0.08f32)
+    let out: f32 = 1.0f32 + 0.45f32 * std.f32.cos(t * 3.0f32) + wide * std.f32.cos(twist)
+    put(mut p, c[MORE + 3], out * std.f32.cos(t * 2.0f32), out * std.f32.sin(t * 2.0f32), 0.55f32 * std.f32.sin(t * 3.0f32) + wide * std.f32.sin(twist))
+}
+
+/// A repeatable number from 0 to 1.
+pub fn chance(n: u64) -> f32 {
+    let a: u64 = (n % 2147483647 + 1) * 48271 % 2147483647
+    let b: u64 = (a + a / 65536) * 69621 % 2147483647
+    b.to_f32() / 2147483647.0f32
+}

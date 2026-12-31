@@ -1,3 +1,4 @@
 .blood/
 .claude/
 *.wasm
+web/models/

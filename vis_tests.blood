@@ -1,21 +1,126 @@
 namespace vis
 
-test "a resting particle moves towards the target" {
-    let ps: Vec<f32> = [0.0f32, 0.0f32, 0.0f32, 0.0f32]
-    vis.step(mut ps, 100.0f32, 0.0f32)
-    assert ps[0] > 0.0f32
+const FRAME: f32 = 0.0166f32
+
+fn run(mut s: [f32], loud: u8, frames: u64) -> f32 {
+    let spec: Vec<u8> = Vec.filled(vis.BINS, loud)
+    let kicks: f32 = 0.0f32
+    for _i in 0..frames {
+        vis.listen(mut s, spec, FRAME)
+        kicks += s[vis.KICK]
+    }
+    kicks
 }
 
-test "drawing lights only the particle's pixel and skips ones off screen" {
-    let ps: Vec<f32> = [1.0f32, 0.0f32, 0.0f32, 0.0f32, -5.0f32, 9.0f32, 0.0f32, 0.0f32]
-    let px: Vec<u8> = Vec.filled(8, 0u8)
-    vis.draw(ps, mut px, 2u32, 1u32)
-    assert px[0] == 0u8
-    assert px[4] == 70u8
-    assert px[7] == 255u8
+test "a hit fires once, and a held note does not fire again" {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    assert run(mut s, 10u8, 60) == 0.0f32
+    assert run(mut s, 200u8, 60) == 1.0f32
 }
 
-test "light saturates and fades to black" {
-    assert vis.add(250u8, 70u32) == 255u8
-    assert vis.fade(1u8) == 0u8
+test "a jump from quiet to loud is a drop, and it ends quiet again" {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    run(mut s, 20u8, 240)
+    assert s[vis.SECTION] < 1.5f32
+    let drops: f32 = 0.0f32
+    let spec: Vec<u8> = Vec.filled(vis.BINS, 200u8)
+    for _i: u64 in 0..240 {
+        vis.listen(mut s, spec, FRAME)
+        drops += s[vis.DROP]
+    }
+    assert drops == 1.0f32
+    assert s[vis.SECTION] == 2.0f32
+    run(mut s, 0u8, 400)
+    assert s[vis.SECTION] == 0.0f32
+}
+
+test "the top band stays inside the spectrum" {
+    assert vis.band_edge(vis.BAND_COUNT) <= vis.BINS
+}
+
+test "a cut splits the page with a gap between the halves" {
+    let out: Vec<f32> = Vec.filled(vis.PANEL * 4, 0.0f32)
+    let cuts: Vec<f32> = [0.0f32, 0.0f32, 0.0f32, 10.0f32]
+    assert vis.slice(cuts, mut out, 100.0f32, 50.0f32) == 2u32
+    let left: f32 = 0.0f32
+    for i in 0..out[vis.PANEL].to_u64() { left = std.f32.max(left, out[vis.PANEL + 1 + i * 2]) }
+    let right: f32 = 100.0f32
+    for i in 0..out[0].to_u64() { right = std.f32.min(right, out[1 + i * 2]) }
+    assert left == 45.0f32
+    assert right == 55.0f32
+}
+
+test "cuts to a missing panel or past the buffer are ignored" {
+    let out: Vec<f32> = Vec.filled(vis.PANEL, 0.0f32)
+    let cuts: Vec<f32> = [7.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32]
+    assert vis.slice(cuts, mut out, 10.0f32, 10.0f32) == 1u32
+}
+
+test "even hits give the right tempo, and stopping dead is a gap" {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    let hit: Vec<u8> = Vec.filled(vis.BINS, 200u8)
+    let rest: Vec<u8> = Vec.filled(vis.BINS, 120u8)
+    let none: Vec<u8> = Vec.filled(vis.BINS, 0u8)
+    let beats: f32 = 0.0f32
+    // A hit every 30 frames of 1/60 s is 120 beats a minute.
+    for i: u64 in 0..1200 {
+        vis.listen(mut s, if i % 30 < 4 { hit } else { rest }, 0.0166667f32)
+        if i >= 600 { beats += s[vis.BEAT] }
+    }
+    assert s[vis.BPM] > 117.0f32 && s[vis.BPM] < 123.0f32
+    assert beats > 18.0f32 && beats < 22.0f32
+    let gaps: f32 = 0.0f32
+    for _i: u64 in 0..60 {
+        vis.listen(mut s, none, 0.0166667f32)
+        gaps += s[vis.GAP]
+    }
+    assert gaps == 1.0f32
+}
+
+test "a new sound in one pitch range hits that range only, even over a loud steady one" {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    let spec: Vec<u8> = Vec.filled(vis.BINS, 60u8)
+    for i: u64 in 4..12 { spec[i] = 230u8 }
+    for _i: u64 in 0..120 { vis.listen(mut s, spec, FRAME) }
+    for i: u64 in 50..80 { spec[i] = 210u8 }
+    let sum: Vec<f32> = Vec.filled(vis.RANGES, 0.0f32)
+    for _i: u64 in 0..30 {
+        vis.listen(mut s, spec, FRAME)
+        for k in 0..vis.RANGES { sum[k] = sum[k] + s[vis.HITS + k] }
+    }
+    for k in 0..vis.RANGES { assert sum[k] == (if k == 6 { 1.0f32 } else { 0.0f32 }) }
+}
+
+fn settled(wide: u64, loud: u8) -> f32 {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    let spec: Vec<u8> = Vec.filled(vis.BINS, 25u8)
+    for i in 0..wide { spec[i] = loud }
+    for _i: u64 in 0..900 { vis.listen(mut s, spec, FRAME) }
+    s[vis.TIER]
+}
+
+test "a wide full sound is more intense than a narrow one just as loud, and near silence is still" {
+    assert settled(700, 160u8) > settled(60, 160u8)
+    assert settled(700, 160u8) == 4.0f32
+    assert settled(700, 10u8) == 0.0f32
+}
+
+fn note_at(mut s: [f32], bin: u64, frames: u64) -> f32 {
+    let fine: Vec<u8> = Vec.filled(vis.BINS, 60u8)
+    for h: u64 in 1..7 { if bin * h < 1000 { fine[bin * h] = 180u8 } }
+    let notes: f32 = 0.0f32
+    for _i in 0..frames {
+        vis.lead(mut s, fine, FRAME)
+        notes += s[vis.NOTE]
+    }
+    notes
+}
+
+test "a held note counts once, an octave up is a new note twelve semitones higher" {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    assert note_at(mut s, 60, 60) == 1.0f32
+    let low: f32 = s[vis.PITCH]
+    assert s[vis.HOLDS] > 0.7f32
+    assert note_at(mut s, 120, 60) == 1.0f32
+    assert std.f32.abs(s[vis.PITCH] - low - 0.2857f32) < 0.005f32
 }

@@ -322,7 +322,7 @@ function phrases(chars) {
   }
   return out;
 }
-/** What to show, as [{ text, at, times, out }]: when it starts, when each character is sung, and when it goes. `heard` and `eager` are the model's, `lines` come from align(). `big` says which characters are the word the singer stays on, if there is one. `fold` is where it may go on two rows, `run` all pieces of its line and `nth` which one this is. */
+/** What to show, as [{ text, at, times, out }]: when it starts, when each character is sung, and when it goes. `heard` and `eager` are the model's, `lines` come from align(). `big` says which characters are the word the singer stays on, if there is one. `fold` is where it may go on two rows, `run` all pieces of its line and `nth` which one this is. `lead`: the line right before a chorus. */
 export function plan(heard, eager, lines) {
   const parts = c => c.reduce((a, h, i) => { if (!i || h[1] - c[i - 1][1] > 0.8) a.push([]); a.at(-1).push(h); return a; }, []);
   const covered = t => lines.some(({ chars }) => t > chars[0][1] - 1 && t < chars.at(-1)[1] + 1), all = [];
@@ -335,11 +335,12 @@ export function plan(heard, eager, lines) {
   const key = l => l && l.chars.map(c => plain(c[0])).join(''), many = new Map();
   for (const l of lines) many.set(key(l), (many.get(key(l)) ?? 0) + 1);
   const comes = lines.map(l => many.get(key(l)) > 1);
+  const chorus = k => !!comes[k] && !!(comes[k - 1] || comes[k + 1]);
   lines.forEach(({ chars }, k) => {
     const from = all.length;
-    phrases(chars).forEach(p => add(p, comes[k] && !!(comes[k - 1] || comes[k + 1])));
+    phrases(chars).forEach(p => add(p, chorus(k)));
     // Each piece knows its line, so that they can cross the page together.
-    all.slice(from).forEach((p, nth, run) => Object.assign(p, { nth, run: run.map(p => p.text) }));
+    all.slice(from).forEach((p, nth, run) => Object.assign(p, { nth, run: run.map(p => p.text), lead: !chorus(k) && chorus(k + 1) }));
   });
   const even = (word, at, end) => [...word].map((c, i, a) => [c, at + (end - at) * i / a.length]);
   const chant = p => { const r = repeatIn(p); if (r) for (let i = 0, n = Math.max(1, Math.round(0.6 / ((r.end - r.at) / r.count))); i < r.count; i += n) add(even(r.word.repeat(Math.min(n, r.count - i)).slice(0, 12), r.at + (r.end - r.at) * i / r.count, r.at + (r.end - r.at) * Math.min(1, (i + n) / r.count))); return r; };

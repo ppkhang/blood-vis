@@ -82,9 +82,13 @@ export function sounds(text) {
   });
   return { each, all: each.length > 0 && each.reduce((a, [, n]) => a + n, 0) >= long(text.replace(/[\s,.!?~、。！？～-]/g, '')) * 0.7 };
 }
+// Words that go down or up, and so do their letters.
+const DOWN = /(?<!洒)落|[堕墜沈降溺崩]|飛べな|おち[るてた]|\b(?:fall\w*|fell|down|drop\w*|drown\w*|sink\w*)\b/i, UP = /[飛昇登翔跳]|(?<!仕)舞い|浮か|のぼ[るっり]|\b(?:fly\w*|rise|rising|climb\w*|jump\w*|higher)\b/i;
+/** Which way a phrase goes like stairs: 1 down, -1 up, 0 not at all. Only when the words say so, or on the way into a chorus. */
+const stairs = (text, lead) => [...text].length < 3 || [...text].length > 8 ? 0 : DOWN.test(text) ? 1 : lead || UP.test(text) ? -1 : 0;
 const hash = text => [...text].reduce((a, x) => a * 31 + x.codePointAt(0) >>> 0, 7);
 /** Where a phrase stands, and in what shape. The same words always get the same place, so a chorus looks like itself. The pieces of one line cross the page in reading order, so the eye knows where to go next. `pair`: 'down' or 'across' when lines come so fast that two are up at once, and `by` is the look of the one that is there already. The chorus is always big. */
-function place({ text, chorus, big, fold = 0, run = [text], nth = 0 }, aspect, power, pair, by, slot) {
+function place({ text, chorus, big, fold = 0, run = [text], nth = 0, lead = false }, aspect, power, pair, by, slot) {
   const c = [...text], more = c.map((_, i) => big?.[i] ? BIG : 1), cap = big ? 1 / BIG : 1, loud = chorus ? 1.08 : 0.65 + 0.35 * power, narrow = /[\p{Script=Latin}0-9]/u.test(text);
   let seed = hash(text);
   const rnd = () => (seed = seed * 1664525 + 1013904223 >>> 0) / 2 ** 32, span = (a, b) => a + rnd() * (b - a);
@@ -99,19 +103,20 @@ function place({ text, chorus, big, fold = 0, run = [text], nth = 0 }, aspect, p
     const line = hash(run.join('')), m = c.length, big2 = chorus || power > 0.6;
     // Sounds: each one jumps somewhere else. If there is more to the phrase than that, they only hop in their row.
     const { each, all: only } = sounds(text), round = i => Math.max(0, each.findLastIndex(([from]) => i >= from)), inside = i => each.some(([from, n]) => i >= from && i < from + n);
-    tall = !run.some(t => sounds(t).all) && each.length < 2 && line % 10 < 3 && run.every(t => /^[^\p{Script=Latin}0-9]{2,7}$/u.test(t));
+    const climb = stairs(text, lead);
+    tall = !run.some(t => sounds(t).all || stairs(t, lead)) && each.length < 2 && line % 10 < 3 && run.every(t => /^[^\p{Script=Latin}0-9]{2,7}$/u.test(t));
     const shapes = tall ? [fold && m > 4 ? 'columns' : 'tall'] : turn < m ? ['rows'] : [...(big2 ? ['mid', 'mid'] : ['edge', 'edge', 'mid']), fold && m > 4 && 'rows'].filter(Boolean);
-    const shape = only ? 'jump' : each.length > 1 ? 'hop' : shapes[(Math.floor(rnd() * shapes.length) + nth) % shapes.length];
+    const shape = only ? 'jump' : each.length > 1 ? 'hop' : climb && turn === m ? 'steps' : shapes[(Math.floor(rnd() * shapes.length) + nth) % shapes.length];
     if (shape === 'rows' || shape === 'columns') { if (turn === m) turn = fold; rows = [left(turn), all - left(turn)]; }
     const shift = span(0.2, 0.8), high = [0, 1].map(r => Math.max(1, ...more.filter((_, i) => (i < turn ? 0 : 1) === r)));
     // Every character's middle, in letters. Then the box around them says how big it can be, and how much room is left to move.
     spots = c.map((_, i) => {
       const second = i >= turn, along = left(i) + wide[i] / 2 - (second ? left(turn) : 0), aside = (second ? -1 : 1) * (high[0] + high[1]) * 0.265;
-      return shape === 'columns' ? [aside, -along - (second ? shift : 0)] : shape === 'tall' ? [0, -along] : shape === 'rows' ? [along + (second ? shift : 0), aside] : shape === 'hop' ? [along, !inside(i) ? 0 : round(i) % 2 ? 0.3 : -0.3] : [along, 0];
+      return shape === 'columns' ? [aside, -along - (second ? shift : 0)] : shape === 'tall' ? [0, -along] : shape === 'rows' ? [along + (second ? shift : 0), aside] : shape === 'steps' ? [along, -i * climb * 0.4] : shape === 'hop' ? [along, !inside(i) ? 0 : round(i) % 2 ? 0.3 : -0.3] : [along, 0];
     });
     const box = [0, 1].map(d => { const half = i => (d ? tall ? wide[i] : more[i] : tall ? more[i] : wide[i]) / 2, a = Math.min(...spots.map((s, i) => s[d] - half(i))), b = Math.max(...spots.map((s, i) => s[d] + half(i))); return { mid: (a + b) / 2, long: b - a }; });
     spots = spots.map(s => [s[0] - box[0].mid, s[1] - box[1].mid]);
-    size = Math.min({ mid: 0.62, edge: 0.3, tall: 0.42, columns: 0.3, rows: 0.36, hop: 0.5, jump: 0.36 }[shape] * cap * loud, 0.86 * aspect / box[0].long, 0.86 / box[1].long);
+    size = Math.min({ mid: 0.62, edge: 0.3, tall: 0.42, columns: 0.3, rows: 0.36, steps: 0.4, hop: 0.5, jump: 0.36 }[shape] * cap * loud, 0.86 * aspect / box[0].long, 0.86 / box[1].long);
     const way = (line >>> 4) % 3, far = run.length > 1 ? nth / (run.length - 1) * 2 - 1 : span(0.4, 1) * (rnd() < 0.5 ? -1 : 1), free = [0.9 * aspect - box[0].long * size, 0.9 - box[1].long * size].map(f => Math.max(0, f) / 2);
     middle = [free[0] * 0.85 * (tall ? -far : way === 2 && run.length > 1 ? nth % 2 * 2 - 1 : far), free[1] * (shape === 'edge' ? Math.sign(way === 1 ? far : -far) || 1 : 0.8 * (way === 1 && !tall ? far : -far))];
     if (shape === 'jump') {

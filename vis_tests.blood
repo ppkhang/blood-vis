@@ -101,7 +101,7 @@ fn settled(wide: u64, loud: u8) -> f32 {
 
 test "a wide full sound is more intense than a narrow one just as loud, and near silence is still" {
     assert settled(700, 160u8) > settled(60, 160u8)
-    assert settled(700, 160u8) == 4.0f32
+    assert settled(700, 160u8) == 6.0f32
     assert settled(700, 10u8) == 0.0f32
 }
 
@@ -267,4 +267,19 @@ fn rough(gap: u8) -> f32 {
 test "sound between the overtones is grit, silence there is not" {
     assert rough(0u8) == 0.0f32
     assert rough(60u8) > 0.5f32
+}
+
+test "the top step needs a big moment, not only loud music" {
+    let s: Vec<f32> = Vec.filled(vis.STATE, 0.0f32)
+    let full: Vec<u8> = Vec.filled(vis.BINS, 25u8)
+    for i: u64 in 0..700 { full[i] = 200u8 }
+    // Long enough to rest after the song's own start, which counts as a drop.
+    for _i: u64 in 0..2000 { vis.listen(mut s, full, FRAME) }
+    assert s[vis.TIER] == 6.0f32
+    s[vis.BELT] = 1.0f32
+    for _i: u64 in 0..90 { vis.listen(mut s, full, FRAME) }
+    assert s[vis.TIER] == 7.0f32
+    s[vis.BELT] = 0.0f32
+    for _i: u64 in 0..400 { vis.listen(mut s, full, FRAME) }
+    assert s[vis.TIER] == 6.0f32
 }

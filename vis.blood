@@ -101,7 +101,9 @@ const PREV: u64 = 144
 /// Spectrum bins read per frame; the page's analyser must give at least this many.
 pub const BINS: u64 = 1024
 /// Floats the state buffer needs.
-pub const STATE: u64 = 2401
+pub const STATE: u64 = 2402
+/// Seconds spent on the top step, running back down at 0.6 of the speed. It opens again at 0.
+const PEAKED: u64 = 2401
 /// How hard the singer is going, 0 to 1: pushed well past their usual tone, for more than a moment.
 pub const BELT: u64 = 2364
 /// How rough the sound is, 0 to 1: overdriven guitars and rasping voices fill the gaps between their overtones.
@@ -734,18 +736,23 @@ fn power(mut s: [f32], spec: [u8], dt: f32) {
     if s[AHEAD] > 0.2f32 || s[AHEAD] < -0.8f32 {
         s[POWER] = s[QUICK]
         s[AHEAD] = 0.0f32
-        s[TIER_HELD] = 2.0f32
+        s[TIER_HELD] = 3.0f32
     }
-    let edges: [f32; 4] = [0.12f32, 0.37f32, 0.57f32, 0.72f32]
+    let edges: [f32; 7] = [0.12f32, 0.26f32, 0.4f32, 0.54f32, 0.68f32, 0.8f32, 0.9f32]
     let old: f32 = s[TIER]
     let tier: f32 = 0.0f32
-    for k: u64 in 0..4 {
-        // A step already reached is kept until the music falls clearly below it.
-        let edge: f32 = if old > k.to_f32() { edges[k] - 0.05f32 } else { edges[k] }
+    for k: u64 in 0..7 {
+        // A step already reached is kept until the music falls clearly below it. The page still follows POWER in the meantime.
+        let edge: f32 = if old > k.to_f32() { edges[k] - 0.1f32 } else { edges[k] }
         if s[POWER] > edge { tier = k.to_f32() + 1.0f32 }
     }
+    // The top step is for moments, not for loud songs: just after a drop, or while the singer gives everything.
+    // Six seconds at most, and then not again for ten: longer would skip it in the next chorus.
+    s[PEAKED] = if old > 6.0f32 { s[PEAKED] + dt } else { std.f32.max(0.0f32, s[PEAKED] - dt * 0.6f32) }
+    let moment: bool = if old > 6.0f32 { s[PEAKED] < 6.0f32 && (s[RUSH] > 0.0f32 || s[BELT] > 0.35f32) } else { s[PEAKED] == 0.0f32 && (s[RUSH] > 0.08f32 || s[BELT] > 0.6f32) }
+    if tier > 6.0f32 && !moment { tier = 6.0f32 }
     s[TIER_HELD] = s[TIER_HELD] + dt
-    if tier != old && s[TIER_HELD] > 1.0f32 {
+    if tier != old && s[TIER_HELD] > (if tier < old { 2.0f32 } else { 1.0f32 }) {
         s[TIER] = tier
         s[TIER_HELD] = 0.0f32
     }

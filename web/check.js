@@ -258,6 +258,9 @@ export async function lyrics() {
   // Lines that come again next to each other are the chorus. One that comes again alone is not.
   const lay2 = words => plan([], [], words.map((w, k) => ({ guess: false, chars: as(w, 1, 1 + k * 4) }))), chorusOf = words => lay2(words).filter(p => p.chorus).map(p => p.text).join('');
   tests.chorus = chorusOf(['まどのそと', 'ねこがなく', 'いぬがなく', 'あめがふる', 'ねこがなく', 'いぬがなく']) === 'ねこがなくいぬがなくねこがなくいぬがなく' && chorusOf(['ねこがなく', 'まどのそと', 'ねこがなく']) === '';
+  // Cut where a reader would: never inside a verb, before a particle or after あの, and at the lyrics' own spaces, but not between a quote and its と.
+  const cuts = (text, gap = 0.2) => plan([], [], [{ guess: false, chars: [...text].reduce((a, c, i, all) => c === ' ' ? a : [...a, [c, 1 + i * gap, 1, all[i - 1] === ' ' ? 1 : 0, 1]], []) }]).map(p => p.text).join('|');
+  tests.cuts = cuts('ねこは屋根の上でねむっていた').split('|').every(p => !/^[はのでっいた]/.test(p)) && cuts('あの子の歌がまだ聞こえている').startsWith('あの子') && cuts('窓の外は雨 青い傘をひらいた').split('|').includes('窓の外は雨') && cuts('帰ろう と言った猫') .startsWith('帰ろうと') && cuts('そらをみていただけなのに').split('|').every(p => [...p].length > 2);
   // Screamed words are bigger than plain ones and soft ones smaller, and they stay so when the voice changes later.
   const tallAt = (force, later = force) => { reset(); for (let k = 0; k < 120; k++) show([{ text: '時計', at: 1, times: [1, 1], out: 9 }], 1 + k / 60, 1 / 60, { force: k < 30 ? force : later }, 1.78, true); return data[30 * 8 + 3]; };
   tests.force = tallAt(0.95) > tallAt(0.6) * 1.05 && tallAt(0.2) < tallAt(0.6) * 0.85 && tallAt(0.95, 0.2) === tallAt(0.95);

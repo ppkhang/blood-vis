@@ -1,6 +1,6 @@
 // Lyrics as type. The song was read ahead, so every character or whole word is there in its place the moment it is sung, stays while the
 // phrase is sung, and is cut off when it is over. Drums only nudge it: it has to be readable.
-const SURE = 0.6, LOOSE = 0.25, CELL = 192, MOST = 18, FONT = `900 ${CELL * 0.92}px "Yu Gothic UI", "Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP", sans-serif`;
+const SURE = 0.6, LOOSE = 0.25, CELL = 192, MOST = 30, FONT = `900 ${CELL * 0.92}px "Yu Gothic UI", "Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP", sans-serif`;
 export const COUNT = MOST * 2;
 const cutter = new Intl.Segmenter('ja', { granularity: 'word' });
 
@@ -81,8 +81,11 @@ function place(text, aspect, power) {
   for (const x of c) seed = seed * 31 + x.codePointAt(0) >>> 0;
   const rnd = () => (seed = seed * 1664525 + 1013904223 >>> 0) / 2 ** 32, span = (a, b) => a + rnd() * (b - a);
   pen.font = FONT;
-  const wide = c.map(x => narrow ? Math.min(1, pen.measureText(x).width / CELL / 0.92) : 1), n = wide.reduce((a, b) => a + b, 0);
-  const tall = !narrow && c.length > 1 && c.length < 5 && rnd() < 0.5, size = (tall ? Math.min(0.45, 0.92 / n) : Math.min(0.62, 0.86 * aspect / n)) * loud;
+  const wide = c.map(x => narrow ? Math.min(1, pen.measureText(x).width / CELL / 0.92) : 1), all = wide.reduce((a, b) => a + b, 0);
+  // Too much for one row: the second starts at the word nearest the middle.
+  const starts = c.map((x, i) => i).filter(i => i && (narrow ? c[i - 1] === ' ' : true)), left = i => wide.slice(0, i).reduce((a, b) => a + b, 0);
+  const turn = all > 10.5 && starts.length ? starts.reduce((a, i) => Math.abs(left(i) - all / 2) < Math.abs(left(a) - all / 2) ? i : a) : c.length, rows = [left(turn), all - left(turn)], n = Math.max(...rows);
+  const tall = !narrow && c.length > 1 && c.length < 5 && rnd() < 0.5, size = (tall ? Math.min(0.45, 0.92 / n) : Math.min(turn < c.length ? 0.34 : 0.62, 0.86 * aspect / n)) * loud;
   const middle = tall ? [span(0.12, 0.34) * aspect * (rnd() < 0.5 ? -1 : 1), 0] : [n * size < aspect * 0.6 ? span(-0.16, 0.16) * aspect : 0, span(-0.1, 0.1)];
   pen.clearRect(0, 0, sheet.width, CELL);
   pen.textAlign = 'center';
@@ -95,9 +98,10 @@ function place(text, aspect, power) {
     if (tall && /[ー〜～]/.test(x)) pen.rotate(Math.PI / 2);
     pen.fillText(x, 0, 0);
     pen.restore();
-    const mid = before + wide[i] / 2 - n / 2;
+    if (i === turn) before = 0;
+    const mid = before + wide[i] / 2 - rows[i < turn ? 0 : 1] / 2;
     before += wide[i];
-    return tall ? [0, -mid] : [mid, 0];
+    return tall ? [0, -mid] : [mid, turn === c.length ? 0 : i < turn ? 0.53 : -0.53];
   });
   version++;
   return { size, middle, tall, wide, at, first: together(text) };

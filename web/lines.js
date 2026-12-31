@@ -4,7 +4,19 @@ import { wordsIn, repeatIn } from './words.js';
 
 const plain = c => c.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, x => String.fromCharCode(x.charCodeAt(0) - 96)).replace(/[^\p{L}\p{N}ー]/gu, '');
 // What is worth showing: letters, and the apostrophe inside a word. English letters go by much faster than Japanese ones.
-const letter = c => plain(c) || (/['’]/.test(c) ? "'" : ''), latin = c => /[\p{Script=Latin}0-9'’]/u.test(c), size = c => latin(c) ? 0.4 : 1;
+const letter = c => plain(c) || (/['’]/.test(c) ? "'" : ''), latin = c => /[\p{Script=Latin}0-9'’]/u.test(c);
+/**
+ * How long each character of a line takes to sing, a kana being 1. English goes by syllables, not letters: "straight" is as quick as "go".
+ * shortcut: syllables are counted by their vowels, good to about one in ten words. A word list if that shows.
+ */
+export function beats(text) {
+  const out = [...text].map(c => /[ゃゅょぁぃぅぇぉャュョァィゥェォ]/.test(c) ? 0.1 : 1);
+  for (const m of text.matchAll(/[\p{Script=Latin}0-9'’]+/gu)) {
+    const from = [...text.slice(0, m.index)].length, n = [...m[0]].length, w = m[0].toLowerCase(), sung = w.replace(/(?<=[^aeiouyl])e$|(?<=[^aeiouytd])ed$|(?<=[^aeiouyscgxz])es$/, '').match(/[aeiouyà-ü]+/g)?.length || 1;
+    out.fill(1.3 * sung / n, from, from + n);
+  }
+  return out;
+}
 // How many letters of a line have to be heard before they say where it is.
 const enough = n => Math.max(Math.min(3, n), n * 0.35);
 const median = a => a.sort((x, y) => x - y)[a.length >> 1];
@@ -64,20 +76,30 @@ export function linesOf({ syncedLyrics, plainLyrics }) {
   return same.map(s => s.find(kana) ?? s[0]);
 }
 
+/** Every letter of the lyrics in a row, with `est`: when it is sung going by the lyrics' own times. */
+function lay(lines) {
+  const L = [];
+  lines.forEach(({ at, text }, line) => {
+    const chars = [], all = [...text], long = beats(text);
+    all.forEach((c, i) => { if (letter(c)) chars.push([c, !i || letter(all[i - 1]) ? 0 : latin(c) && all[i - 1] === ' ' && latin(all[i - 2] ?? '') ? 2 : 1, long[i]]); });
+    const whole = chars.reduce((a, c) => a + c[2], 0), room = Math.min((lines[line + 1]?.at ?? Infinity) - at, whole * 0.25);
+    let gone = 0;
+    chars.forEach(([c, cut, size]) => { L.push({ c, cut, size, n: letter(c), line, est: at === null ? null : at + room * 0.9 * gone / whole }); gone += size; });
+  });
+  return L;
+}
+/** Lyrics with times, taken at their word: the same lines as from align(). */
+export function written(lines) {
+  const L = lay(lines);
+  return lines.map((_, line) => ({ line, guess: true, chars: L.filter(l => l.line === line).map(l => [l.c, l.est, 1, l.cut, l.size]) })).filter(l => l.chars.length);
+}
 /**
  * Lays the lyrics over what was heard ([character, second, how sure]). Returns { score, shift, lines }: how much of what was heard
  * is in the lyrics, 0 to 1, how many seconds later this file is than the lyrics' own times, and for each line its characters as [character, second, 1, what stands before it: 0 nothing, 1 a break, 2 a space between English words].
  * `done`: all of the file was heard. `front`: everything up to some point was, and nothing after it.
  */
 export function align(lines, heard, done, front = done) {
-  const none = { score: 0, shift: null, lines: [] }, L = [], H = heard.map(([c, t]) => ({ n: plain(c), t })).filter(h => h.n);
-  lines.forEach(({ at, text }, line) => {
-    const chars = [], all = [...text];
-    all.forEach((c, i) => { if (letter(c)) chars.push([c, !i || letter(all[i - 1]) ? 0 : latin(c) && all[i - 1] === ' ' && latin(all[i - 2] ?? '') ? 2 : 1]); });
-    const whole = chars.reduce((a, [c]) => a + size(c), 0), room = Math.min((lines[line + 1]?.at ?? Infinity) - at, whole * 0.25);
-    let gone = 0;
-    chars.forEach(([c, cut]) => { L.push({ c, cut, n: letter(c), line, est: at === null ? null : at + room * 0.9 * gone / whole }); gone += size(c); });
-  });
+  const none = { score: 0, shift: null, lines: [] }, L = lay(lines), H = heard.map(([c, t]) => ({ n: plain(c), t })).filter(h => h.n);
   const n = L.length, m = H.length;
   if (m < 12 || n < 12) return none;
   // This recording may start earlier or later than the one the lyrics were timed for: the shift most three-letter pieces agree on.
@@ -128,7 +150,7 @@ export function align(lines, heard, done, front = done) {
       if (c.t !== undefined) return;
       const a = known.findLast(x => x < i), b = known.find(x => x > i);
       // Between two heard letters: in proportion. Outside them: the line's own times, moved along, or else a usual speed.
-      const run = (x, y) => l.chars.slice(x, y).reduce((s, c) => s + size(c), 0), near = l.chars[a ?? b];
+      const run = (x, y) => l.chars.slice(x, y).reduce((s, c) => s + c.size, 0), near = l.chars[a ?? b];
       c.t = a !== undefined && b !== undefined ? near.t + (l.chars[b].t - near.t) * run(a, i) / run(a, b) : c.est !== null ? near.t + c.est - near.est : a === undefined ? near.t - run(i, b) * 0.17 : near.t + run(a, i) * 0.17;
     });
     else {
@@ -141,10 +163,10 @@ export function align(lines, heard, done, front = done) {
   // Lyrics without times: lines nothing was heard of share the time between their neighbours, if that is about how fast people sing.
   if (L[0].est === null) for (let a = 0, b; a < out.length; a = b) {
     for (b = a + 1; b < out.length && out[b].chars[0]?.t === undefined; ) b++;
-    const from = out[a].chars.at(-1)?.t, to = out[b]?.chars[0].t, lost = out.slice(a + 1, b).flatMap(l => l.chars), whole = lost.reduce((x, c) => x + size(c.c), 0) + 2, each = (to - from) / whole;
-    if (from !== undefined && each > 0.08 && each < 0.4) lost.reduce((x, c) => { c.t = from + x * each; return x + size(c.c); }, 1);
+    const from = out[a].chars.at(-1)?.t, to = out[b]?.chars[0].t, lost = out.slice(a + 1, b).flatMap(l => l.chars), whole = lost.reduce((x, c) => x + c.size, 0) + 2, each = (to - from) / whole;
+    if (from !== undefined && each > 0.08 && each < 0.4) lost.reduce((x, c) => { c.t = from + x * each; return x + c.size; }, 1);
   }
-  return { score: kept / m, shift, lines: out.map((l, line) => ({ ...l, line })).filter(l => l.chars.length && l.chars[0].t !== undefined).map(l => ({ line: l.line, guess: !!l.guess, chars: l.chars.map(c => [c.c, c.t, 1, c.cut]) })) };
+  return { score: kept / m, shift, lines: out.map((l, line) => ({ ...l, line })).filter(l => l.chars.length && l.chars[0].t !== undefined).map(l => ({ line: l.line, guess: !!l.guess, chars: l.chars.map(c => [c.c, c.t, 1, c.cut, c.size]) })) };
 }
 
 /**
@@ -160,7 +182,7 @@ export function sharpen(lines, sung) {
     // A few letters alone may be anything.
     if (known.length < enough(l.chars.length)) return l;
     last = end;
-    const run = (x, y) => l.chars.slice(x, y).reduce((s, c) => s + size(c[0]), 0);
+    const run = (x, y) => l.chars.slice(x, y).reduce((s, c) => s + c[4], 0);
     return { ...l, guess: false, chars: l.chars.map(([c, t, ...rest], i) => {
       const a = known.findLast(x => x <= i), b = known.find(x => x >= i), near = a ?? b;
       return [c, a !== undefined && b !== undefined && a < b ? found[a] + (found[b] - found[a]) * run(a, i) / run(a, b) : found[near] + t - l.chars[near][1], ...rest];
@@ -168,31 +190,37 @@ export function sharpen(lines, sung) {
   });
 }
 
-const LONG = 7, MOST = 18, cutter = new Intl.Segmenter('ja', { granularity: 'word' });
+const LONG = 7, WIDE = 16, MOST = 30, ROW = 18, cutter = new Intl.Segmenter('ja', { granularity: 'word' });
+/** Whether a space goes before `c`: between English words, and where English meets a comma or a space. */
+const gap = (c, before) => c[3] === 2 || (c[3] === 1 && (latin(c[0]) || latin(before[0])));
 /** Cuts a line into phrases short enough to stand on the page: at pauses, spaces and commas, or before a new word once there is enough. */
 function phrases(chars) {
   const out = [];
   let i = 0;
   // English words are told apart by the spaces, which are not in `chars` any more.
   const words = chars.reduce((a, c) => { if (!a.length || c[3]) a.push(''); a[a.length - 1] += c[0]; return a; }, []).flatMap(w => [...cutter.segment(w)].map(s => s.segment)).reduce((a, w) => { if (/^['’]/.test(w) || (/['’]$/.test(a.at(-1) ?? ''))) a[a.length - 1] += w; else a.push(w); return a; }, []);
-  for (const segment of words) for (const part of [...segment].reduce((a, c, k) => { if (k % (latin(c) ? MOST : LONG) === 0) a.push([]); a.at(-1).push(c); return a; }, [])) {
+  for (const segment of words) for (const part of [...segment].reduce((a, c, k) => { if (k % (latin(c) ? ROW : LONG) === 0) a.push([]); a.at(-1).push(c); return a; }, [])) {
     const word = chars.slice(i, i + part.length), now = out.at(-1), kana = /^\p{Script=Hiragana}+$/u.test(segment);
     i += part.length;
     // English letters are about half as wide.
     const wide = now ? [...now, ...word].reduce((a, c) => a + (latin(c[0]) ? 0.55 : 1) + (c[3] === 2 ? 0.3 : 0), 0) : 0, letters = now ? [...now, ...word].reduce((a, c) => a + 1 + (c[3] === 2), 0) : 0;
     const enough = now?.length > 2 && word[0][1] - now[0][1] > 0.7;
-    if (!now || word[0][3] === 1 || word[0][1] - now.at(-1)[1] > 0.6 || wide > LONG || letters > MOST || (enough && !kana)) out.push(word); else now.push(...word);
+    if (!now || word[0][3] === 1 || word[0][1] - now.at(-1)[1] > 0.6 || wide > LONG || letters > ROW || (enough && !kana)) out.push(word); else now.push(...word);
   }
-  // Gone before it can be read: what follows so soon joins it, if there is room. So does one leftover sung at once with the phrase before it.
-  const room = (a, b) => [...a, ...b].reduce((x, c) => x + (latin(c[0]) ? 0.55 : 1), 0) <= LONG + 3 && a.length + b.length + [...a, ...b].filter(c => c[3] === 2).length < MOST;
-  return out.reduce((a, p) => { const b = a.at(-1); if (b && room(b, p) && (p[0][1] - b[0][1] < 0.4 || (p.length === 1 && p[0][1] - b.at(-1)[1] < 0.5))) b.push(...p); else a.push(p); return a; }, []);
+  // Gone before it can be read, as with short words sung like a machine gun: what follows so soon joins it, over two rows if it has to. So does one leftover sung at once with the phrase before it.
+  const room = (a, b, most) => [...a, ...b].reduce((x, c) => x + (latin(c[0]) ? 0.55 : 1), 0) <= most && a.length + b.length + [...a, ...b].filter(c => c[3]).length < MOST;
+  return out.reduce((a, p) => {
+    const b = a.at(-1), soon = b && p[0][1] - b[0][1];
+    if (b && ((soon < 0.6 && room(b, p, WIDE)) || (p.length === 1 && p[0][1] - b.at(-1)[1] < 0.5 && room(b, p, LONG + 3)))) b.push(...p); else a.push(p);
+    return a;
+  }, []);
 }
 /** What to show, as [{ text, at, times, out }]: when it starts, when each character is sung, and when it goes. `heard` and `eager` are the model's, `lines` come from align(). */
 export function plan(heard, eager, lines) {
   const parts = c => c.reduce((a, h, i) => { if (!i || h[1] - c[i - 1][1] > 0.8) a.push([]); a.at(-1).push(h); return a; }, []);
   const covered = t => lines.some(({ chars }) => t > chars[0][1] - 1 && t < chars.at(-1)[1] + 1), all = [];
   const add = part => {
-    const chars = part.flatMap((c, i) => i && c[3] === 2 ? [[' ', c[1]], c] : [c]);
+    const chars = part.flatMap((c, i) => i && gap(c, part[i - 1]) ? [[' ', c[1]], c] : [c]);
     all.push({ text: chars.map(c => c[0]).join(''), at: chars[0][1], times: chars.map(c => c[1]) });
   };
   // Real lyrics are shown whole. From the model alone, only the words it was sure of, and sounds it heard over and over.

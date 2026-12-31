@@ -268,6 +268,9 @@ export async function lyrics() {
   show([heldOne], 2, 0.016, {}, 1.78, true);
   const [little, larger] = [data[30 * 8 + 3], data[32 * 8 + 3]];
   tests.stays = bigOf(stay(slowOne)).startsWith('夜') && bigOf(stay(slowOne, false)) === '' && bigOf(stay(slowOne, true, 1)) === '' && bigOf(stay([0, 1, 2, 3, 4, 5, 6, 7].map(k => k * 0.2))) === '' && Math.abs(larger / little - 1.4) < 0.01;
+  // Long lines come in short pieces.
+  tests.sense = cuts('ふるい窓を見つめ直したことがあるみたいだ').split('|').every(p => !/^(こと|みたい|直し)/.test(p)) && cuts('ねこを待っている町が遠くに見える').split('|').every(p => !/^(いる|る)/.test(p)) && cuts('きれいなオレンジジュースをのんだ').split('|').includes('オレンジジュースを');
+  tests.shorts = cuts('夜空の星がきれいに光っている窓のそばで猫がねむる').split('|').every(p => [...p].length < 8);
   // Screamed words are bigger than plain ones and soft ones smaller, and they stay so when the voice changes later.
   const tallAt = (force, later = force) => { reset(); for (let k = 0; k < 120; k++) show([{ text: '時計', at: 1, times: [1, 1], out: 9 }], 1 + k / 60, 1 / 60, { force: k < 30 ? force : later }, 1.78, true); return data[30 * 8 + 3]; };
   tests.force = tallAt(0.95) > tallAt(0.6) * 1.05 && tallAt(0.2) < tallAt(0.6) * 0.85 && tallAt(0.95, 0.2) === tallAt(0.95);

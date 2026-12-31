@@ -239,26 +239,32 @@ export function again(lines) {
   });
 }
 
-const LONG = 7, MOST = 18, ROWS = 30, cutter = new Intl.Segmenter('ja', { granularity: 'word' });
+const LONG = 6, WIDEST = 10, MOST = 18, ROWS = 30, cutter = new Intl.Segmenter('ja', { granularity: 'word' });
 // Kana words that start something new. Other short kana, like particles and verb endings, belong to what stands before them.
 const STARTS = /^(この|その|あの|どの|こんな|そんな|あんな|どんな|ここ|そこ|どこ|これ|それ|あれ|どれ|だれ|いつ|なに|なん[でて]?|どう|そう|ああ|もう|まだ|また|ただ|もし|きっと|ずっと|もっと|やっと|とても|すべて|みんな|あな?た|わたし|あたし|ぼく|きみ|おれ|ひと[つり]|いま|いざ|いっ[ぱそ]|つい$|あと$|ねえ|ねぇ|はぁ|ほら|どうせ|やはり|やっぱ|かなり|すっかり|さよなら|ありがと)/;
 // These lean on what stands before them, but may stand alone when there is no better place.
-const LEANS = /^(こと|もの|ところ|とき|ため|まま|ほど|くらい|ぐらい|ばかり|ない|なく|なっ|なる|なれ|いい|よう|みたい|ある|あっ|いる|いた|する|した|して|しまっ|くれ|ほし|たく)/;
+// These mean nothing without it: 分かった|こと, 待って|いる.
+const NEEDS = /^(こと|もの|ところ|とき|ため|まま|ほど|くらい|ぐらい|ばかり|よう|みたい|つもり|はず)/, AFTER = /^(い[るたまくっなて]|しま[うっいわ]|くれ|ほし|みた|みる|ある|あっ|あげ|やる|やっ|おい|おく|なら)/;
+const LEANS = /^(ない|なく|なっ|なる|なれ|いい|ある|あっ|いる|いた|する|した|して|しまっ|くれ|ほし|たく)/;
 const PARTICLE = /([はがをにへともでやてばけ]|から|まで|たり|ながら|けど|のに|って|なら)$/;
 /** How bad it is to cut between two words, 0 to 9. `a` is all that belongs together before the cut, `last` its last word. */
 function tear(a, b, last) {
   const kana = /^[\p{Script=Hiragana}ー]+$/u, han = /\p{Script=Han}/u;
-  if (joins(b) || (/ん$/.test(a) && /^[だでじ]/.test(b)) || /^[ーっッんン'’]/.test(b) || /['’]$/.test(a)) return 9;
+  if (joins(b) || (/ん$/.test(a) && /^[だでじね]/.test(b)) || NEEDS.test(b) || (/く$/.test(a) && /^し[たて]/.test(b)) || (/[てで]$/.test(a) && kana.test(b) && AFTER.test(b)) || /^[ーっッんン'’]/.test(b) || /['’]$/.test(a)) return 9;
   if (latin(b[0]) || latin(a.at(-1))) return kana.test(b) ? 9 : 1;
+  // No particle follows を, so whatever does is a new word: を|の|ん|だ.
+  if (last === 'を' && kana.test(b)) return 1;
   // A verb in kana comes apart into single letters: い|ただ|いて. After a particle one may start, anywhere else they stay together.
-  if (kana.test(b) && /^[はがをに]$/.test(last) && !/^[はがをにへともでのねよさか]/.test(b) && !STARTS.test(b)) return LEANS.test(b) ? 3 : 2;
-  if (kana.test(b) && (/^[^はがをにへともでねよ]$/.test(last) || /^な([いく]|かっ|け)/.test(b) && !/[がはもに]$/.test(a))) return 9;
-  if (kana.test(b)) return STARTS.test(b) ? 0.5 : LEANS.test(b) ? 3 : b.length > 2 && kana.test(a) && !/^(なの|なら|なん|られ|させ|ない|なけ|です|でし|ます|まし|ませ|だろ|だっ|たい|たか|ちゃ|じゃ|から|まで|けど|ので|のに|より|だけ|しか|ながら|たり|って|とか|には|では|とは|にも|でも)/.test(b) ? 1.5 : 9;
+  if (kana.test(b) && /^[はがをに]$/.test(last) && !/^[はがをにへともでのねよさか]/.test(b) && !STARTS.test(b)) return LEANS.test(b) ? 5 : 2;
+  if (kana.test(b) && (/^[^はがをにへともでねよただ]$/.test(last) || /^な([いく]|かっ|け)/.test(b) && !/[がはもに]$/.test(a))) return 9;
+  if (kana.test(b)) return STARTS.test(b) ? 0.5 : LEANS.test(b) ? 5 : b.length > 2 && kana.test(a) && !/^(なの|なら|なん|られ|させ|ない|なけ|です|でし|ます|まし|ませ|だろ|だっ|たい|たか|ちゃ|じゃ|から|まで|けど|ので|もの|まま|みたい|よう|だら|つもり|だけ|のに|より|だけ|しか|ながら|たり|って|とか|には|では|とは|にも|でも)/.test(b) ? 1.5 : 9;
   if (/^[おご]$/.test(last)) return 9;
   if (/([こそあど]の|[こそあど]んな)$/.test(a) || (/の$/.test(a) && /^[上中下前後先方]/.test(b))) return 5;
-  if (/\p{Script=Katakana}$/u.test(a) && /^\p{Script=Katakana}/u.test(b)) return 5;
+  if (/\p{Script=Katakana}$/u.test(a) && /^\p{Script=Katakana}/u.test(b)) return 8;
   // Two verbs in one, like 乗り慣れた, and two nouns in one.
-  if (han.test(a) && /[いきしちひみりぎじびえけせねめれげべ]$/.test(a) && !/だけ$/.test(a) && han.test(b)) return 4;
+  if (han.test(a) && /[いきしちひみりぎじびえけせねめれげべ]$/.test(a) && !/だけ$/.test(a) && han.test(b)) return /い$/.test(a) || /^\p{Script=Han}{2}/u.test(b) ? 4 : 8;
+  // A lone kanji is mostly the first half of a word the cutter does not know: 強|張った.
+  if (/^\p{Script=Han}$/u.test(last) && /^\p{Script=Han}[ぁ-ん]*$/u.test(b)) return 8;
   if (/\p{Script=Han}$/u.test(a) && han.test(b[0])) return 3;
   return PARTICLE.test(a) ? 0 : 1;
 }
@@ -267,16 +273,17 @@ function phrases(chars) {
   // English words are told apart by the spaces, which are not in `chars` any more.
   const parts = chars.reduce((a, c) => { if (!a.length || c[3]) a.push(''); a[a.length - 1] += c[0]; return a; }, []).flatMap(w => [...cutter.segment(w)].map(s => s.segment));
   // The most that a word may be is cut off, or it would not fit.
-  const words = parts.flatMap(w => [...w].reduce((a, c, k) => { if (!k || (k % (latin(c) ? MOST : LONG + 3) === 0 && !joins(c))) a.push(''); a[a.length - 1] += c; return a; }, []));
+  const words = parts.flatMap(w => [...w].reduce((a, c, k) => { if (!k || (k % (latin(c) ? MOST : WIDEST) === 0 && !joins(c))) a.push(''); a[a.length - 1] += c; return a; }, []));
   const at = words.reduce((a, w) => [...a, a.at(-1) + [...w].length], [0]), n = words.length, best = [{ cost: 0 }];
   // What a cut before each word costs. A pause makes up for a poor place, but not for the middle of a word. Where the lyrics have a space it is free,
   // unless a particle follows: that was the end of a quote.
   let unit = '';
   const cut = words.map((w, k) => {
     if (!k) { unit = w; return [0, 0]; }
-    const c = chars[at[k]], bad = tear(unit, w, words[k - 1]), gap = c[1] - chars[at[k] - 1][1], loose = c[3] === 1 && /^([はがをにへともでの]|って|には|とは|では|にも)$/.test(w);
+    const c = chars[at[k]], bad = tear(unit, w, words[k - 1]), gap = c[1] - chars[at[k] - 1][1], loose = c[3] === 1 && /^([はがをにへともでのか]|って|には|とは|では|にも|から|けど|のに|まで|なら|だけ)$/.test(w);
+    const unitWas = unit;
     unit = bad > 5 && (loose || c[3] !== 1) ? unit + w : w;
-    return c[3] === 1 ? loose ? [3, 0] : [0, 2.5] : [bad > 3 ? bad : bad - Math.min(3, Math.max(0, gap - 0.4) * 5), 0];
+    return c[3] === 1 ? loose ? [12, 0] : [0, 5] : [joins(w) || w[0] === 'ー' ? 40 : bad > 5 || (/^た[いく]/.test(w) && /[いきしちにひみりぎじびえけせてねめれげべ]$/.test(unitWas)) ? 20 : bad > 3 ? bad : bad - Math.min(3, Math.max(0, gap - 0.4) * 5), 0];
   });
   const wide = p => p.reduce((a, c, i) => a + (latin(c[0]) ? 0.55 : 1) + (i && c[3] === 2 ? 0.3 : 0), 0);
   for (let e = 1; e <= n; e++) {
@@ -285,9 +292,9 @@ function phrases(chars) {
       const p = chars.slice(at[b], at[e]), w = wide(p), next = chars[at[e]], letters = p.length + p.filter(c => c[3] === 2).length;
       // Short English words sung like a machine gun would each flash by alone, so they gather, over two rows if they have to.
       const rows = p.at(-1)[1] - p[0][1] < 0.8 && p.every(c => latin(c[0]));
-      if (b < e - 1 && (rows ? letters >= ROWS : w > LONG + 3 || letters > MOST)) break;
+      if (b < e - 1 && (rows ? letters >= ROWS : w > WIDEST || letters > MOST)) break;
       const stays = (next?.[1] ?? p.at(-1)[1] + 1) - p[0][1];
-      let cost = 0.8 + (rows ? 0 : Math.max(0, w - LONG) * 1.2) + (w < 2 ? 3 : w < 3 ? 1.5 : 0) + (stays < 0.4 ? 6 : stays < 0.7 ? 2 : 0);
+      let cost = 0.8 + (rows ? 0 : Math.max(0, w - LONG) * 3) + (w < 2 ? 3 : w < 3 ? 1.5 : 0) + (stays < 0.5 ? 8 : stays < 0.7 ? 2.5 : 0);
       // Kept together over a pause, or over a space the lyrics have there.
       for (let i = 1; i < p.length; i++) cost += Math.min(6, Math.max(0, p[i][1] - p[i - 1][1] - 0.6) * 8);
       for (let k = b + 1; k < e; k++) cost += cut[k][1];

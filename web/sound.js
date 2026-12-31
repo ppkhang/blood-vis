@@ -1,5 +1,6 @@
 // Where the sound comes from. Everything ends up in one analyser that form.js reads.
 import { tags } from './lines.js';
+import { videoIn, search, player } from './tube.js';
 const $ = id => document.getElementById(id);
 let ctx, source, stream;
 export let analyser = null;
@@ -37,7 +38,11 @@ export function stop() {
   $('stop').hidden = true;
   $('note').textContent = '';
   worker?.postMessage({ forget: true });
-  song = null;
+  song = tube = null;
+  tap?.disconnect();
+  tap = null;
+  $('tube').hidden = true;
+  $('tube').replaceChildren();
   onPlan?.([]);
 }
 
@@ -71,6 +76,10 @@ async function capture(ask) {
   await open();
   const got = await ask();
   stop();
+  listen(got);
+  readAhead();
+}
+function listen(got) {
   stream = got;
   if (!stream.getAudioTracks().length) {
     stop();
@@ -78,12 +87,60 @@ async function capture(ask) {
   }
   stream.getAudioTracks()[0].onended = stop;
   use(ctx.createMediaStreamSource(stream), false);
-  readAhead();
+}
+
+let tube = null, tap = null, slow;
+/** Plays a video. The page may only hear it by listening to its own tab, which the browser asks about once. */
+async function playTube(id) {
+  if (!('credentialless' in HTMLIFrameElement.prototype)) throw new Error('YouTube works here in Chrome, Edge or Brave only.');
+  await open();
+  // The next song needs no new question.
+  const kept = tube && stream?.getAudioTracks()[0]?.readyState === 'live' ? stream : null;
+  const got = kept ?? await navigator.mediaDevices.getDisplayMedia({ video: TINY, audio: RAW, preferCurrentTab: true, selfBrowserSurface: 'include' });
+  if (kept) stream = null;
+  stop();
+  listen(got);
+  $('tube').hidden = false;
+  const mine = tube = { clock: () => 0 };
+  $('note').textContent = 'YouTube: loading...';
+  let p;
+  try { p = await player(id, $('tube'), m => { if (mine === tube) $('note').textContent = m; }); } catch (e) { if (mine !== tube) return; throw e; }
+  if (mine !== tube) return;
+  $('note').textContent = '';
+  mine.clock = () => p.getCurrentTime() || 0;
+  mine.plays = () => p.getPlayerState() === 1;
+  // How long it is and what it is called are only known once it plays.
+  while (mine === tube && !(mine.plays() && p.getDuration() > 0)) await new Promise(r => setTimeout(r, 200));
+  if (mine !== tube) return;
+  const { title, author } = p.getVideoData();
+  Object.assign(mine, { long: p.getDuration(), name: `${title} - ${author}` });
+  await readAhead();
+}
+/** Sends what the tab plays to the lyrics ear, in the 16 kHz the model wants and with the second of the song it belongs to. */
+async function listenAlong(mine) {
+  // shortcut: at normal speed only, and an advert before the song counts as part of it. Skip those if they turn out to matter.
+  slow ??= new AudioContext({ sampleRate: 16000 });
+  const code = `registerProcessor('tap', class extends AudioWorkletProcessor { constructor() { super(); this.x = []; } process([i]) { if (i[0]) { this.x.push(i[0].slice()); if (this.x.length === 25) { const x = new Float32Array(3200); this.x.forEach((b, k) => x.set(b, k * 128)); this.port.postMessage([currentTime + 128 / sampleRate, x], [x.buffer]); this.x = []; } } return true; } })`;
+  slow.tapped ??= slow.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+  await Promise.all([slow.tapped, slow.resume()]);
+  if (mine !== tube || !stream) return;
+  tap?.disconnect();
+  const ear = tap = new AudioWorkletNode(slow, 'tap', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' }), from = slow.createMediaStreamSource(stream);
+  from.connect(ear);
+  ear.disconnect = () => { from.disconnect(); ear.port.onmessage = null; };
+  let off = null;
+  ear.port.onmessage = ({ data: [at, x] }) => {
+    if (mine !== tube || !mine.plays()) { off = null; return; }
+    // Messages come late by chance but never early, so the smallest difference between the two clocks is the true one. A big change is a jump in the song.
+    const now = mine.clock() - at;
+    off = off === null || Math.abs(now - off) > 0.4 ? now : Math.min(off, now);
+    worker?.postMessage({ hear: x, from: at + off - x.length / 16000 }, [x.buffer]);
+  };
 }
 
 let worker, onPlan, ready, say = () => {};
-/** Where the song file is right now, in seconds, or null when something else is playing. */
-export const songTime = () => song ? $('audio').currentTime : null;
+/** Where the song is right now, in seconds, or null when that is not known. */
+export const songTime = () => song ? $('audio').currentTime : tube ? tube.clock() : null;
 /** Turns lyrics on or off. `take` gets the words to show, `tell` gets news about it. */
 export function lyrics(on, take, tell) {
   onPlan = on ? take : null;
@@ -97,20 +154,29 @@ function ear() {
   if (worker) return;
   const made = worker = new Worker(new URL('./listen.js', import.meta.url), { type: 'module' });
   made.onmessage = ({ data }) => {
-    if (made !== worker || !song) return;
+    if (made !== worker || !(song || tube)) return;
     ready?.();
     if (data.error) return say(`Lyrics stopped: ${data.error}`);
     onPlan?.(data.plan);
-    if (!data.done) say(`Lyrics: ${Math.round(data.read * 100)}% read${data.sheet ? ', matched with the real lyrics' : ''}`);
+    if (tube && !data.deaf) say(data.sheet ? 'Lyrics: matched with the real lyrics.' : data.guess ? 'Lyrics: found, checking them against the singing...' : 'Lyrics: listening along...');
+    else if (!data.done) say(`Lyrics: ${Math.round(data.read * 100)}% read${data.sheet ? ', matched with the real lyrics' : ''}`);
     else say(data.sheet ? 'Lyrics: matched with the real lyrics.' : data.deaf ? 'Lyrics: none found, and the speech model is not installed.' : data.plan.length ? 'Lyrics: none found online, showing what the model heard.' : 'Lyrics: no Japanese singing found.');
   };
   made.onerror = e => { if (made === worker) { ready?.(); say(`Lyrics could not start: ${e.message ?? 'the page could not load the reader'}`, true); } };
   made.postMessage({ warm: true });
 }
-/** Hands the whole file to the lyrics ear, and is done once the first part was read. Only a file can be read ahead, so nothing else gets lyrics. */
+/** Hands the whole file to the lyrics ear, and is done once the first part was read. YouTube cannot be read ahead, so there the ear listens along. */
 async function readAhead() {
   if (!onPlan) return;
-  if (!song) return say(source ? 'Lyrics only work with a song file.' : 'Lyrics on: play a song file.');
+  if (tube?.long) {
+    if (tube.long > 1200) return say('Lyrics: this video is over 20 minutes, too long to follow.');
+    say('Lyrics: looking them up...');
+    ear();
+    worker.postMessage({ live: tube.long, name: tube.name });
+    return listenAlong(tube);
+  }
+  if (tube) return;
+  if (!song) return say(source ? 'Lyrics only work with a song file or YouTube.' : 'Lyrics on: play a song file or something from YouTube.');
   const mine = song;
   try {
     say('Lyrics: reading the song...');
@@ -297,5 +363,32 @@ const TINY = { width: { max: 64 }, height: { max: 64 }, frameRate: { max: 1 } };
 $('pc').onclick = guard(() => capture(() => navigator.mediaDevices.getDisplayMedia({ video: TINY, audio: RAW, systemAudio: 'include' })));
 $('mic').onclick = guard(() => capture(() => navigator.mediaDevices.getUserMedia({ audio: RAW })));
 $('demo').onclick = guard(demo);
+const KEY = 'youtube-key', play = guard(id => { $('hits').hidden = true; document.activeElement?.blur(); return playTube(id); });
+const find = guard(async () => {
+  const want = $('want').value.trim(), id = videoIn(want), key = localStorage.getItem(KEY);
+  $('hits').hidden = $('keyed').hidden = true;
+  if (id) return play(id);
+  if (!key) {
+    $('keyed').hidden = false;
+    $('note').innerHTML = 'Links work right away. To search by name, YouTube wants a free key: make one at <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud</a> (YouTube Data API v3). It is kept in this browser only.';
+    return;
+  }
+  $('note').textContent = 'YouTube: searching...';
+  try {
+    const got = await search(want, key);
+    $('note').textContent = got.length ? '' : 'YouTube: nothing found.';
+    $('hits').replaceChildren(...got.map(v => {
+      const li = document.createElement('li'), b = document.createElement('button'), by = document.createElement('small');
+      by.textContent = v.by;
+      b.append(v.title, by);
+      b.onclick = () => play(v.id);
+      li.append(b);
+      return li;
+    }));
+    $('hits').hidden = !got.length;
+  } catch (e) { if (e.key) { localStorage.removeItem(KEY); $('keyed').hidden = false; } throw e; }
+});
+$('find').onsubmit = e => { e.preventDefault(); find(); };
+$('keyed').onsubmit = e => { e.preventDefault(); localStorage.setItem(KEY, $('key').value.trim()); $('key').value = ''; find(); };
 $('stop').onclick = stop;
 $('full').onclick = guard(() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());

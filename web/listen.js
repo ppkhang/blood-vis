@@ -1,7 +1,7 @@
 // The lyrics ear, in its own thread: reads a whole song file ahead of the music with ReazonSpeech k2-v2, looks the lyrics up
 // on lrclib.net, and sends back which word to show when, better and better as it gets further.
 import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
-import { titles, linesOf, align, sharpen, plan } from './lines.js';
+import { titles, linesOf, align, written, sharpen, plan } from './lines.js';
 
 const RATE = 16000, WINDOW = 8, EDGE = 0.5, PAD = 0.5, MATCH = 0.3;
 ort.env.wasm.wasmPaths = { wasm: new URL('./models/lib/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href };
@@ -165,8 +165,11 @@ async function lookUp(name, tag) {
 }
 
 let era = 0, at = 0, model;
-/** Reads one song. `song` is mono at 16 kHz. Starts where the music is, and does what was skipped last. */
-async function follow({ song, name, tag }) {
+/** What has been heard so far of a song that cannot be read ahead: its sound, and which tenths of a second are there. */
+let live = null;
+/** Reads one song. `song` is mono at 16 kHz. Starts where the music is, and does what was skipped last. With `live`, its length in seconds, the sound comes in while it plays. */
+async function follow({ song, live: length, name, tag }) {
+  const along = live = length ? { x: song = new Float32Array(Math.ceil(length * RATE)), there: new Uint8Array(Math.ceil(length * 10)) } : null;
   const mine = ++era, long = song.length / RATE, todo = [], heard = [], eager = [], ears = new Map(), asked = new Map();
   let sheets = [], best = null, deaf = null;
   for (let t = 0; t < long - 1; t += WINDOW - 2 * EDGE) todo.push(t);
@@ -186,38 +189,47 @@ async function follow({ song, name, tag }) {
     if (mine !== era) return;
     const by = (a, b) => a[1] - b[1];
     heard.sort(by); eager.sort(by);
-    if (deaf) {
-      // No model: a sheet with times for a recording of the same length has to be taken at its word.
-      const s = sheets.filter(x => x.lines[0]?.at != null && Math.abs(x.long - long) < 2).sort((a, b) => Math.abs(a.long - long) - Math.abs(b.long - long))[0];
-      best = s && { score: 1, lines: s.lines.map(({ at, text }) => ({ guess: true, chars: [...text].map((c, i) => [c, at + i * 0.17, 1]) })) };
-    } else {
-      best = null;
+    best = null;
+    if (!deaf) {
       // Songs half in English match badly, as the model only knows Japanese. A sheet timed for this very recording needs less proof.
       const need = f => f.shift !== null && Math.abs(f.shift) < 2 && Math.abs(f.s.long - long) < 3 ? MATCH * 0.4 : MATCH;
       // Lyrics with times win over ones without that fit about as well.
       const rank = f => f.score / need(f) * (f.shift === null ? 1 : 1.15);
       // Read from the start without gaps so far.
       const front = !todo.length || todo[0] === (total - todo.length) * (WINDOW - 2 * EDGE);
-      const fits = sheets.map(s => ({ s, ...align(s.lines, heard, done, front) })).filter(f => f.score >= need(f)).sort((a, b) => rank(b) - rank(a));
+      const fits = sheets.map(s => ({ s, ...align(s.lines, heard, done, front) })).filter(f => f.score >= need(f) && f.lines.length && (!along || f.shift !== null)).sort((a, b) => rank(b) - rank(a));
       if (fits.length) {
         best = fits[0];
         // Enough heard to tell: the rest need not be compared again.
         if (heard.length > 40) sheets = fits.filter(f => f.score > best.score * 0.8).slice(0, 4).map(f => f.s);
       }
     }
-    if (best && !deaf) {
+    // Nothing to compare with, or nothing certain yet while listening along: a hundred characters without a match mean the lyrics are wrong.
+    const guess = !best && (deaf || (along && heard.length < 100));
+    if (guess) {
+      // A sheet with times for a recording of the same length has to be taken at its word.
+      const s = sheets.filter(x => x.lines[0]?.at != null && Math.abs(x.long - long) < 2).sort((a, b) => Math.abs(a.long - long) - Math.abs(b.long - long))[0];
+      best = s && { score: 1, lines: written(s.lines) };
+    }
+    if (best && !guess) {
       await settle();
       if (mine !== era) return;
       const sung = new Map();
       for (const { key, found } of asked.values()) if (key === best.s.id) for (const [c, s] of found) { if (!sung.has(c.line)) sung.set(c.line, []); sung.get(c.line)[c.i] = s; }
       best.lines = sharpen(best.lines, sung);
     }
-    postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, sheet: !!best, score: best?.score ?? 0, tried: sheets.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf });
+    postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, guess: !!(best && guess), sheet: !!(best && (deaf || !guess)), score: best?.score ?? 0, tried: sheets.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf });
   };
-  const looked = lookUp(name, tag).then(s => { sheets = s; });
+  const looked = lookUp(name, tag).then(s => {
+    // Without times, lyrics say nothing about what comes next.
+    sheets = along ? s.filter(x => x.lines[0]?.at != null) : s;
+    if (along) return tell(false);
+  });
   try { await (model ??= load()); } catch (e) { model = null; deaf = e.message; todo.length = 0; }
   while (todo.length && mine === era) {
-    const i = Math.max(0, todo.findIndex(t => t + WINDOW > at)), [t] = todo.splice(i, 1), x = song.slice(t * RATE, (t + WINDOW) * RATE), began = performance.now();
+    const i = along ? todo.findIndex(t => along.there.subarray(t * 10, (t + WINDOW) * 10).every(Boolean)) : Math.max(0, todo.findIndex(t => t + WINDOW > at));
+    if (i < 0) { await wait(200); continue; }
+    const [t] = todo.splice(i, 1), x = song.slice(t * RATE, (t + WINDOW) * RATE), began = performance.now();
     const loud = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
     // Under about -50 dB there is nothing to read, and turning it up would only invent words.
     if (loud > 0.003) {
@@ -238,8 +250,13 @@ async function follow({ song, name, tag }) {
 }
 onmessage = ({ data }) => {
   if (data.at !== undefined) at = data.at;
-  if (data.song) follow(data).catch(e => postMessage({ error: e.message }));
-  if (data.forget) era++;
+  if (data.hear && live) {
+    const from = Math.round(data.from * RATE), skip = Math.max(0, -from), x = data.hear.subarray(skip, Math.max(skip, live.x.length - from));
+    live.x.set(x, from + skip);
+    live.there.fill(1, Math.floor((from + skip) / RATE * 10), Math.ceil((from + skip + x.length) / RATE * 10));
+  }
+  if (data.song || data.live) follow(data).catch(e => postMessage({ error: e.message }));
+  if (data.forget) { era++; live = null; }
   // Loading takes a few seconds, so it starts before there is a song.
   if (data.warm) (model ??= load()).catch(() => { model = null; });
 };

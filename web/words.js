@@ -4,6 +4,8 @@ const SURE = 0.6, LOOSE = 0.25, CELL = 192, MOST = 30, FONT = `900 ${CELL * 0.92
 export const COUNT = MOST * 4;
 // In seconds. A phrase replaced sooner than FAST stays STAY longer, next to the new one. A held last word stays up to HOLD longer.
 const FAST = 0.8, STAY = 0.8, HOLD = 2.5;
+// How much bigger the word is that the singer stays on.
+const BIG = 1.4;
 const cutter = new Intl.Segmenter('ja', { granularity: 'word' });
 
 /** Whole words of two characters or more in one reading, since single ones are mostly cut-off pieces: every character sure, none touching the ends, where words get cut in half. */
@@ -71,32 +73,32 @@ export function short(text) {
 export const joins = c => /^[ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ]/.test(c ?? '');
 
 /** Where a phrase stands. The same words always get the same place, so a chorus looks like itself. `pair`: 'down' or 'across' when lines come so fast that two are up at once, and `by` is the look of the one that is there already. The chorus is always big. */
-function place(text, aspect, power, pair, by, slot, chorus) {
-  const c = [...text], loud = chorus ? 1.08 : 0.65 + 0.35 * power, narrow = /[\p{Script=Latin}0-9]/u.test(text);
+function place(text, aspect, power, pair, by, slot, chorus, big) {
+  const c = [...text], more = c.map((_, i) => big?.[i] ? BIG : 1), cap = big ? 1 / BIG : 1, loud = chorus ? 1.08 : 0.65 + 0.35 * power, narrow = /[\p{Script=Latin}0-9]/u.test(text);
   let seed = 7;
   for (const x of c) seed = seed * 31 + x.codePointAt(0) >>> 0;
   const rnd = () => (seed = seed * 1664525 + 1013904223 >>> 0) / 2 ** 32, span = (a, b) => a + rnd() * (b - a);
   pen.font = FONT;
-  const wide = c.map(x => narrow ? Math.min(1, pen.measureText(x).width / CELL / 0.92) : 1), all = wide.reduce((a, b) => a + b, 0), left = i => wide.slice(0, i).reduce((a, b) => a + b, 0);
+  const wide = c.map(x => narrow ? Math.min(1, pen.measureText(x).width / CELL / 0.92) : 1).map((w, i) => w * more[i]), all = wide.reduce((a, b) => a + b, 0), left = i => wide.slice(0, i).reduce((a, b) => a + b, 0);
   // Too much English for one row: the second starts at the word nearest the middle.
   const starts = all > 10.5 ? c.map((x, i) => i).filter(i => i && c[i - 1] === ' ') : [];
   const turn = starts.length ? starts.reduce((a, i) => Math.abs(left(i) - all / 2) < Math.abs(left(a) - all / 2) ? i : a) : c.length, rows = [left(turn), all - left(turn)], n = Math.max(...rows);
-  let tall = !narrow && c.length > 1 && c.length < 5 && rnd() < 0.5, size = (tall ? Math.min(0.45, 0.92 / n) : Math.min(turn < c.length ? 0.34 : 0.62, 0.86 * aspect / n)) * loud;
+  let tall = !narrow && c.length > 1 && c.length < 5 && rnd() < 0.5, size = (tall ? Math.min(0.45 * cap, 0.92 / n) : Math.min((turn < c.length ? 0.34 : 0.62) * cap, 0.86 * aspect / n)) * loud;
   size = Math.min(size, (tall ? 0.92 : 0.86 * aspect) / n);
   let middle = tall ? [span(0.12, 0.34) * aspect * (rnd() < 0.5 ? -1 : 1), 0] : [n * size < aspect * 0.6 ? span(-0.16, 0.16) * aspect : 0, span(-0.1, 0.1)], row = 0;
   if (pair) {
     // Two up at once, in different sizes: both down, one at each side, or both across, one in each half.
     const vary = Math.min(1.05, span(0.6, 1.05) * loud), edge = 0.46 * aspect, gap = 0.04, sides = by ? [[-edge, by.left - gap], [by.right + gap, edge]].sort((a, b) => b[1] - b[0] - a[1] + a[0])[0] : null;
-    const side = sides ?? (rnd() < 0.5 ? [-edge, -0.1 * aspect] : [0.1 * aspect, edge]), room = side[1] - side[0], down = Math.min(0.4 * vary, 0.9 / n, room);
+    const side = sides ?? (rnd() < 0.5 ? [-edge, -0.1 * aspect] : [0.1 * aspect, edge]), room = side[1] - side[0], down = Math.min(0.4 * vary * cap, 0.9 / n, room * cap);
     tall = pair === 'down';
     // Beside one that goes down there is only that side. Under or over one that goes across there is the whole width.
     const [from, to] = by?.tall || tall ? side : [-edge, edge];
-    size = tall ? down : Math.min((turn < c.length ? 0.34 : 0.62) * 0.56 * vary, (to - from) / n);
+    size = tall ? down : Math.min((turn < c.length ? 0.34 : 0.62) * 0.56 * vary * cap, (to - from) / n);
     row = tall ? 1 : by && !by.tall ? -by.row : rnd() < 0.5 ? 1 : -1;
-    const free = (to - from - (tall ? 1 : n) * size) / 2;
+    const free = (to - from - (tall ? 1 / cap : n) * size) / 2;
     middle = [(from + to) / 2 + span(-0.8, 0.8) * Math.min(free, 0.2 * aspect), tall ? 0 : row * 0.21];
   }
-  const half = (tall ? 1 : n) * size / 2;
+  const half = (tall ? 1 / cap : n) * size / 2;
   pen.clearRect(0, slot * CELL, sheet.width, CELL);
   pen.textAlign = 'center';
   pen.textBaseline = 'middle';
@@ -118,7 +120,7 @@ function place(text, aspect, power, pair, by, slot, chorus) {
   const first = c.map((_, i) => i);
   for (const w of short(text)) first.fill(w.from, w.from, w.from + w.n);
   c.forEach((x, i) => { if (i && joins(x)) first[i] = first[i - 1]; });
-  return { size, middle, tall, wide, at, first, pair, row, left: middle[0] - half, right: middle[0] + half };
+  return { size, middle, tall, wide: wide.map((w, i) => w / more[i]), more, at, first, pair, row, left: middle[0] - half, right: middle[0] + half };
 }
 /**
  * Fills `data` for this moment. `phrases` come from lines.js, `t` is where the song is in seconds or null, `hit` how hard a drum
@@ -144,7 +146,7 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
         pair = aspect > 1 && run.every(down) && [...run.map(p => p.text).join('')].reduce((a, x) => a * 31 + x.codePointAt(0) >>> 0, 7) % 5 < 3 ? 'down' : 'across';
       }
       if (stays) top.end = top.p.out + STAY;
-      cards = [...(stays ? [top] : []), top = { p, slot, feel: [], look: place(p.text, aspect, power, pair, stays ? top.look : null, slot, p.chorus) }];
+      cards = [...(stays ? [top] : []), top = { p, slot, feel: [], look: place(p.text, aspect, power, pair, stays ? top.look : null, slot, p.chorus, p.big) }];
       log.push({ word: p.text, late: +(t - p.at).toFixed(3) });
     }
     top.end = p.out;
@@ -156,13 +158,13 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
   return { on: cards.length > 0, word: cards.at(-1)?.p.text ?? '', chorus: !!cards.at(-1)?.p.chorus };
 }
 function draw({ p, look, slot, end, feel }, t, held, force, calm) {
-  const { size, middle, tall, wide, at, first } = look, last = p.times.length - 1, leave = Math.min(1, (end - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07, box = slot * MOST * 2;
+  const { size, middle, tall, wide, more, at, first } = look, last = p.times.length - 1, leave = Math.min(1, (end - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07, box = slot * MOST * 2;
   p.times.forEach((when, i) => {
     const since = t - p.times[first[i]] + 0.03, age = t - when + 0.03;
     if (since < 0) return;
     // Each one is as big as it was sung, and stays so. The page needs a moment to hear how hard that is.
     if (since < 0.2 || feel[i] === undefined) feel[i] = force;
-    const shout = Math.max(0, Math.min(1, (feel[i] - 0.78) / 0.17)), soft = Math.max(0, Math.min(1, (0.52 - feel[i]) / 0.25)), s = size * grow * (1 + shout * 0.08 - soft * 0.2);
+    const shout = Math.max(0, Math.min(1, (feel[i] - 0.78) / 0.17)), soft = Math.max(0, Math.min(1, (0.52 - feel[i]) / 0.25)), s = size * grow * more[i] * (1 + shout * 0.08 - soft * 0.2);
     // Screamed ones slam in and shake, soft ones ease in.
     const pop = 1 + (calm ? 0 : (0.3 + shout * 0.6) * (1 - soft) * Math.exp(-since * (28 - shout * 12)) - soft * 0.45 * Math.exp(-since * 9)), shake = calm ? 0 : shout * size * 0.06 * Math.exp(-since * 7), tick = Math.floor(t * 30) + first[i] * 7;
     // A held note pulls its character out along the line, into the room of the next one, and lets go when that is sung.

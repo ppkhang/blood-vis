@@ -261,6 +261,13 @@ export async function lyrics() {
   // Cut where a reader would: never inside a verb, before a particle or after あの, and at the lyrics' own spaces, but not between a quote and its と.
   const cuts = (text, gap = 0.2) => plan([], [], [{ guess: false, chars: [...text].reduce((a, c, i, all) => c === ' ' ? a : [...a, [c, 1 + i * gap, 1, all[i - 1] === ' ' ? 1 : 0, 1]], []) }]).map(p => p.text).join('|');
   tests.cuts = cuts('ねこは屋根の上でねむっていた').split('|').every(p => !/^[はのでっいた]/.test(p)) && cuts('あの子の歌がまだ聞こえている').startsWith('あの子') && cuts('窓の外は雨 青い傘をひらいた').split('|').includes('窓の外は雨') && cuts('帰ろう と言った猫') .startsWith('帰ろうと') && cuts('そらをみていただけなのに').split('|').every(p => [...p].length > 2);
+  // One character held much longer than the rest: its word is bigger from the start. Not when it is only a guess, and not before a space.
+  const stay = (times, heardAll = true, space = 0) => plan([], [], [{ guess: false, chars: [...'ねこは夜空を見た'].map((c, i) => [c, 1 + times[i], 1, i === 4 ? space : 0, 1, heardAll]) }]), slowOne = [0, 0.2, 0.4, 0.6, 1.6, 1.8, 2, 2.2], bigOf = ps => ps.map(p => [...p.text].filter((_, i) => p.big?.[i]).join('')).join('');
+  const heldOne = { text: 'ねこ夜空', at: 1, times: [1, 1, 1, 1], out: 9, big: [false, false, true, true] };
+  reset();
+  show([heldOne], 2, 0.016, {}, 1.78, true);
+  const [little, larger] = [data[30 * 8 + 3], data[32 * 8 + 3]];
+  tests.stays = bigOf(stay(slowOne)).startsWith('夜') && bigOf(stay(slowOne, false)) === '' && bigOf(stay(slowOne, true, 1)) === '' && bigOf(stay([0, 1, 2, 3, 4, 5, 6, 7].map(k => k * 0.2))) === '' && Math.abs(larger / little - 1.4) < 0.01;
   // Screamed words are bigger than plain ones and soft ones smaller, and they stay so when the voice changes later.
   const tallAt = (force, later = force) => { reset(); for (let k = 0; k < 120; k++) show([{ text: '時計', at: 1, times: [1, 1], out: 9 }], 1 + k / 60, 1 / 60, { force: k < 30 ? force : later }, 1.78, true); return data[30 * 8 + 3]; };
   tests.force = tallAt(0.95) > tallAt(0.6) * 1.05 && tallAt(0.2) < tallAt(0.6) * 0.85 && tallAt(0.95, 0.2) === tallAt(0.95);

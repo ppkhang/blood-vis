@@ -222,7 +222,7 @@ export function sharpen(lines, sung) {
     const run = (x, y) => l.chars.slice(x, y).reduce((s, c) => s + c[4], 0);
     return { ...l, guess: false, chars: l.chars.map(([c, t, ...rest], i) => {
       const a = known.findLast(x => x <= i), b = known.find(x => x >= i), near = a ?? b;
-      return [c, a !== undefined && b !== undefined && a < b ? found[a] + (found[b] - found[a]) * run(a, i) / run(a, b) : found[near] + t - l.chars[near][1], ...rest];
+      return [c, a !== undefined && b !== undefined && a < b ? found[a] + (found[b] - found[a]) * run(a, i) / run(a, b) : found[near] + t - l.chars[near][1], ...rest, known.includes(i)];
     }) };
   });
 }
@@ -297,15 +297,26 @@ function phrases(chars) {
   }
   const out = [];
   for (let e = n; e > 0; e = best[e].b) out.unshift(chars.slice(at[best[e].b], at[e]));
+  // The word the singer stays on: one character heard to last much longer than the others, with the next one heard too. At most one a line, none in most.
+  // Not before a space, where they may just breathe. shortcut: nobody knows how long the last character lasts, so that one never counts.
+  const lasts = chars.slice(1).map((c, i) => (c[1] - chars[i][1]) / chars[i][4]), usual = median([...lasts]);
+  const held = lasts.reduce((a, d, i) => chars[i][5] && chars[i + 1][5] && !chars[i + 1][3] && d > Math.max(0.4, usual * 1.8) && !(d <= lasts[a]) ? i : a, -1);
+  if (held >= 0 && n > 1) {
+    let b = at.findLastIndex(x => x <= held), e = b + 1;
+    while (b > 0 && cut[b][0] > 5) b--;
+    while (e < n && cut[e][0] > 5) e++;
+    const p = out.find(p => p.includes(chars[held]));
+    p.big = new Set(chars.slice(at[b], at[e]));
+  }
   return out;
 }
-/** What to show, as [{ text, at, times, out }]: when it starts, when each character is sung, and when it goes. `heard` and `eager` are the model's, `lines` come from align(). */
+/** What to show, as [{ text, at, times, out }]: when it starts, when each character is sung, and when it goes. `heard` and `eager` are the model's, `lines` come from align(). `big` says which characters are the word the singer stays on, if there is one. */
 export function plan(heard, eager, lines) {
   const parts = c => c.reduce((a, h, i) => { if (!i || h[1] - c[i - 1][1] > 0.8) a.push([]); a.at(-1).push(h); return a; }, []);
   const covered = t => lines.some(({ chars }) => t > chars[0][1] - 1 && t < chars.at(-1)[1] + 1), all = [];
   const add = (part, chorus = false) => {
     const chars = part.flatMap((c, i) => i && (c[3] === 2 || (c[3] === 1 && latin(c[0]) && latin(part[i - 1][0]))) ? [[' ', c[1]], c] : [c]);
-    all.push({ text: chars.map(c => c[0]).join(''), at: chars[0][1], times: chars.map(c => c[1]), chorus });
+    all.push({ text: chars.map(c => c[0]).join(''), at: chars[0][1], times: chars.map(c => c[1]), chorus, big: part.big && !part.every(c => part.big.has(c)) ? chars.map(c => part.big.has(c)) : null });
   };
   // Real lyrics are shown whole. From the model alone, only the words it was sure of, and sounds it heard over and over.
   // The chorus: two lines or more in a row that all come again. One line alone may just be a common one.

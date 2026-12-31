@@ -98,8 +98,8 @@ export function show(phrases, t, dt, { hit = 0, held = 0, power = 1 }, aspect, c
     const age = t - when + 0.03;
     if (age < 0) return;
     const pop = 1 + (calm ? 0 : 0.3 * Math.exp(-age * 28)), s = size * grow;
-    // A held note pulls the last character out along the line.
-    const pull = i === last && age > 0.35 ? held * 0.7 : 0, w = wide[i] * s * pop * (tall ? 1 : 1 + pull), h = s * pop * (tall ? 1 + pull : 1) * leave;
+    // A held note pulls its character out along the line, into the room of the next one, and lets go when that is sung.
+    const next = p.times[i + 1], pull = i === last ? (age > 0.35 ? held * 0.7 : 0) : t < next && next - when > 0.45 ? Math.max(0, Math.min(0.7, (age - 0.25) * 1.1)) : 0, w = wide[i] * s * pop * (tall ? 1 : 1 + pull), h = s * pop * (tall ? 1 + pull : 1) * leave;
     const x = middle[0] + at[i][0] * s + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] + at[i][1] * s - (tall ? pull * s / 2 : 0), half = wide[i] / 2 * 0.98, u = i + 0.5;
     data.set([x + size * 0.045, y - size * 0.045 * leave, w, h, (u - half) / MOST, (u + half) / MOST, 0.5, 0], i * 8);
     data.set([x, y, w, h, (u - half) / MOST, (u + half) / MOST, 1, 0], (MOST + i) * 8);

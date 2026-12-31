@@ -123,7 +123,7 @@ const FULLSCREEN = `out vec2 uv; void main() { uv = vec2(gl_VertexID & 1, gl_Ver
 const page = program(FULLSCREEN, `
   in vec2 uv; out vec4 o;
   uniform sampler2D form, before; uniform vec2 res; uniform vec3 ink[4]; uniform vec4 box[${MAX}], look[${MAX}]; uniform float kind[${MAX}], shift[${MAX}];
-  uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform sampler2D words; uniform ivec3 wordInk; uniform float wordOn, grain, frame; uniform vec2 echo;
+  uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform sampler2D words; uniform float wordOn, grain, frame; uniform vec2 echo;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   vec4 get(vec2 q) { return textureLod(form, vec2(q.x * res.y / res.x, q.y) + .5, 0.); }
   vec3 tones(vec4 f, int k) {
@@ -179,14 +179,17 @@ const page = program(FULLSCREEN, `
     vec2 q = (gl_FragCoord.xy - .5 * res) / res.y, whole = q;
     // Frozen blocks keep the exact last picture. No blending, no drift.
     if (hash(floor(q * vec2(6, 8)) + seed) < frozen) { o = texelFetch(before, ivec2(gl_FragCoord.xy), 0); return; }
-    int bump = 0;
+    int bump = 0; vec2 torn = vec2(0);
     for (int i = 0; i < 2; i++) {
       int m = int(glitch[i].x); float s = glitch[i].y;
       // Half the lines stay on the last picture.
       if (m == 10 && mod(floor(gl_FragCoord.y / res.y * 80.), 2.) < 1.) { o = texelFetch(before, ivec2(gl_FragCoord.xy), 0); return; }
       // Some blocks print in the wrong colours.
       if (m == 11 && hash(floor(q * vec2(7, 5)) + s) < .3) bump = 1 + int(hash(vec2(s, 9)) * 3.);
+      vec2 was = q;
       q = bend(q, m, s);
+      // Hard cuts go through the lyrics too, half as far, so they can still be read. Mirrors, copies and the like leave them whole.
+      if (m == 1 || m == 2 || m == 9) torn += (q - was) * .5;
     }
     // Melting: columns below a line repeat the pixel at that line.
     float col = floor(q.x * 90.), line = .5 - melt * (.35 + .75 * hash(vec2(col, floor(col / 7.))));
@@ -206,11 +209,15 @@ const page = program(FULLSCREEN, `
       vec2 p = from - box[0].xy;
       if (get(p).a < .5) c = mix(c, ink[1], get(p * .78).a > .5 ? .32 * echo.x : get(p * .6).a > .5 ? .16 * echo.y : 0.);
     }
-    // Lyrics stand in front of everything, and glitches leave them alone. A thick edge keeps them readable on anything.
+    // Lyrics are printed anew in each window: its ground colour around them, and on it the ink that stands out most. A thick edge keeps them readable on anything.
+    // The form stands between them and their shadow, but the deep one of the chorus is always whole.
     if (wordOn > .5) {
-      vec2 at = vec2(whole.x * res.y / res.x, whole.y) + .5; vec4 w = textureLod(words, at, 0.); float edge = 0.;
-      for (int i = 0; i < 8; i++) edge = max(edge, textureLod(words, at + vec2(cos(float(i) * .785) * res.y / res.x, sin(float(i) * .785)) * .011, 0.).a);
-      if (w.a > .5) c = ink[w.r > .75 ? wordInk.x : wordInk.y]; else if (edge > .5) c = ink[wordInk.z];
+      vec2 spot = whole + torn, at = vec2(spot.x * res.y / res.x, spot.y) + .5; vec4 w = textureLod(words, at, 0.); float edge = 0.;
+      int k = top < 0 ? 0 : int(shift[top]) % 4, far = k, mid = k; float most = -1., less = -1.;
+      for (int i = 0; i < 4; i++) { float d = abs(dot(ink[i] - ink[k], vec3(.3, .6, .1))); if (i == k) continue; if (d > most) { less = most; mid = far; most = d; far = i; } else if (d > less && ink[i] != ink[far]) { less = d; mid = i; } }
+      bool behind = wordOn < 1.5 && top >= 0 && get((from - box[top].xy) * look[top].x + look[top].yz).a > .5;
+      for (int i = 0; i < 8; i++) { vec4 e = textureLod(words, at + vec2(cos(float(i) * .785) * res.y / res.x, sin(float(i) * .785)) * .011, 0.); edge = max(edge, behind ? step(.75, e.r) : e.a); }
+      if (w.r > .75) c = ink[far]; else if (w.a > .5 && !behind) c = ink[mid]; else if (edge > .5) c = ink[k];
     }
     o = vec4(c, 1);
   }`);
@@ -662,11 +669,8 @@ export function step(dt, ear) {
   bind(0, formTex, page, 'form');
   bind(1, pages[side ^ 1], page, 'before');
   bind(2, wordTex, page, 'words');
-  gl.uniform1f(page.u('wordOn'), word.on ? 1 : 0);
-  // Front: whichever ink stands out most from the ground. Edge: the ground itself.
-  const light = i => inks[i * 3] * 0.3 + inks[i * 3 + 1] * 0.6 + inks[i * 3 + 2] * 0.1, by = [1, 2, 3].sort((a, b) => Math.abs(light(b) - light(0)) - Math.abs(light(a) - light(0)));
-  // The chorus is the other way round.
-  gl.uniform3i(page.u('wordInk'), ...(word.chorus ? [0, by[1], by[0]] : [by[0], by[1], 0]));
+  // 2: the chorus.
+  gl.uniform1f(page.u('wordOn'), word.on ? word.chorus ? 2 : 1 : 0);
   gl.uniform2f(page.u('res'), W, H);
   // Three colours at first, the fourth from the middle of the step.
   gl.uniform3fv(page.u('ink'), rise > 0.45 || tier < 1 ? inks : [...inks.slice(0, 9), ...inks.slice(3, 6)]);

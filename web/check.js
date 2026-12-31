@@ -256,13 +256,15 @@ export async function lyrics() {
   const ph = (text, at, out) => ({ text, at, out, times: [...text].map(() => at) }), fastOnes = [ph('いぬ', 1, 1.47), ph('さかな', 1.5, 1.97), ph('とり', 2, 4)], slowOnes = [ph('いぬ', 1, 2.47), ph('さかな', 2.5, 4)];
   // Fast ones overlap, two at a time at most. Slow ones do not.
   tests.fastStay = up(fastOnes, 1.7) === 5 && up(fastOnes, 2.2) === 5 && up(fastOnes, 3.2) === 2 && up(slowOnes, 2.7) === 3;
-  // Two up at once: some go down and some across, and they never touch.
-  const words2 = ['いぬ', 'さかな', 'とり', 'よるのうみ', 'ほし', 'light', 'かぜ', 'つきよ', 'あさまで', 'ゆめ'], many = words2.map((w, k) => ph(w, 1 + k * 0.5, 1.47 + k * 0.5)), dirs = new Set();
-  tests.directions = words2.slice(1).every((_, k) => {
-    up(many, 1.7 + k * 0.5);
-    const [a, b] = [0, 1].map(s => { const c = []; for (let i = 0; i < data.length; i += 8) if (data[i + 6] === 1 && data[i + 7] === s) c.push(data.slice(i, i + 4)); dirs.add(Math.abs(c[0][0] - c.at(-1)[0]) < 1e-6); return [0, 1].flatMap(d => [Math.min(...c.map(q => q[d] - q[d + 2] / 2)), Math.max(...c.map(q => q[d] + q[d + 2] / 2))]); });
-    return a[1] <= b[0] || b[1] <= a[0] || a[3] <= b[2] || b[3] <= a[2];
-  }) && dirs.size === 2;
+  // Two up at once go the same way and never touch. Some pairs go down, some across, and a word that cannot go down keeps the rest across.
+  const run = (list, dirs) => list.slice(1).every((_, k) => {
+    up(list.map((w, k) => ph(w, 1 + k * 0.5, 1.47 + k * 0.5)), 1.7 + k * 0.5);
+    const [a, b] = [0, 1].map(s => { const c = []; for (let i = 0; i < data.length; i += 8) if (data[i + 6] === 1 && data[i + 7] === s) c.push(data.slice(i, i + 4)); return [Math.abs(c[0][0] - c.at(-1)[0]) < 1e-6, ...[0, 1].flatMap(d => [Math.min(...c.map(q => q[d] - q[d + 2] / 2)), Math.max(...c.map(q => q[d] + q[d + 2] / 2))])]; });
+    dirs.add(a[0]);
+    return a[0] === b[0] && (a[2] <= b[1] || b[2] <= a[1] || a[4] <= b[3] || b[4] <= a[3]);
+  });
+  const ways = new Set(), flat = new Set(), some3 = ['いぬ', 'さかな', 'とり', 'よるのうみ', 'ほし', 'かぜ', 'つきよ', 'あさまで', 'ゆめ'];
+  tests.directions = some3.every((_, k) => run([...some3.slice(k), ...some3.slice(0, k)].slice(0, 4), ways)) && ways.size === 2 && run(['いぬ', 'さかな', 'light', 'とり'], flat) && !flat.has(true);
   // A held last word stays while it is sung, but not for ever, and makes way for the next.
   tests.heldStay = up([ph('いぬ', 1, 2)], 2.5, 3) === 2 && up([ph('いぬ', 1, 2)], 3.3, 3) === 0 && up([ph('いぬ', 1, 2)], 2.1) === 0 && up([ph('いぬ', 1, 2)], 5, 9) === 0 && up([ph('いぬ', 1, 2), ph('さかな', 2.5, 4)], 2.8, 9) === 3;
   reset();

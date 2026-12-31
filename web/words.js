@@ -70,7 +70,7 @@ export function short(text) {
 /** Small kana that make one sound with the character before: しょ, ティ. Not っ, which is a beat of its own. */
 export const joins = c => /^[ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ]/.test(c ?? '');
 
-/** Where a phrase stands. The same words always get the same place, so a chorus looks like itself. `pair`: lines come so fast that two are up at once, and `by` is the look of the one that is there already. */
+/** Where a phrase stands. The same words always get the same place, so a chorus looks like itself. `pair`: 'down' or 'across' when lines come so fast that two are up at once, and `by` is the look of the one that is there already. */
 function place(text, aspect, power, pair, by, slot) {
   const c = [...text], loud = 0.65 + 0.35 * power, narrow = /[\p{Script=Latin}0-9]/u.test(text);
   let seed = 7;
@@ -84,10 +84,10 @@ function place(text, aspect, power, pair, by, slot) {
   let tall = !narrow && c.length > 1 && c.length < 5 && rnd() < 0.5, size = (tall ? Math.min(0.45, 0.92 / n) : Math.min(turn < c.length ? 0.34 : 0.62, 0.86 * aspect / n)) * loud;
   let middle = tall ? [span(0.12, 0.34) * aspect * (rnd() < 0.5 ? -1 : 1), 0] : [n * size < aspect * 0.6 ? span(-0.16, 0.16) * aspect : 0, span(-0.1, 0.1)], row = 0;
   if (pair) {
-    // Two up at once: in different sizes, some downwards at a side, the others across in the upper or lower half.
+    // Two up at once, in different sizes: both down, one at each side, or both across, one in each half.
     const vary = span(0.6, 1.05) * loud, edge = 0.46 * aspect, gap = 0.04, sides = by ? [[-edge, by.left - gap], [by.right + gap, edge]].sort((a, b) => b[1] - b[0] - a[1] + a[0])[0] : null;
     const side = sides ?? (rnd() < 0.5 ? [-edge, -0.1 * aspect] : [0.1 * aspect, edge]), room = side[1] - side[0], down = Math.min(0.4 * vary, 0.9 / n, room);
-    tall = !narrow && c.length > 1 && c.length < 6 && down > 0.14 && rnd() < 0.55;
+    tall = pair === 'down';
     // Beside one that goes down there is only that side. Under or over one that goes across there is the whole width.
     const [from, to] = by?.tall || tall ? side : [-edge, edge];
     size = tall ? down : Math.min((turn < c.length ? 0.34 : 0.62) * 0.56 * vary, (to - from) / n);
@@ -134,9 +134,16 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
     if (top?.p.text === p.text && Math.abs(top.p.at - p.at) <= 0.6) top.p = p;
     else {
       const next = phrases[phrases.indexOf(p) + 1], fast = (a, b) => b && b.at - a.at < FAST && b.at - a.out < 0.1, stays = !!top?.look.pair && fast(top.p, p);
-      const slot = stays ? 1 - top.slot : 0;
+      const slot = stays ? 1 - top.slot : 0, down = p => /^[^\p{Script=Latin}0-9]{1,5}$/u.test(p.text);
+      // Lines that are up together all go the same way, or they are hard to read. Down only if every one until the next slow line can.
+      let pair = stays ? top.look.tall && down(p) ? 'down' : 'across' : null;
+      if (!stays && fast(p, next)) {
+        const run = [p];
+        for (let i = phrases.indexOf(p); fast(phrases[i], phrases[i + 1]); i++) run.push(phrases[i + 1]);
+        pair = aspect > 1 && run.every(down) && [...run.map(p => p.text).join('')].reduce((a, x) => a * 31 + x.codePointAt(0) >>> 0, 7) % 5 < 3 ? 'down' : 'across';
+      }
       if (stays) top.end = top.p.out + STAY;
-      cards = [...(stays ? [top] : []), top = { p, slot, look: place(p.text, aspect, power, stays || !!fast(p, next), stays ? top.look : null, slot) }];
+      cards = [...(stays ? [top] : []), top = { p, slot, look: place(p.text, aspect, power, pair, stays ? top.look : null, slot) }];
       log.push({ word: p.text, late: +(t - p.at).toFixed(3) });
     }
     top.end = p.out;

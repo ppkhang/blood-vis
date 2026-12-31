@@ -227,6 +227,18 @@ export function sharpen(lines, sung) {
   });
 }
 
+/** A line nothing was heard of yet, but that was sung before, like a chorus: the same rhythm again, from its first character on. */
+export function again(lines) {
+  const key = l => l.chars.map(c => c[0]).join('');
+  return lines.map((l, k) => {
+    if (!l.guess) return l;
+    const like = o => !o.guess && key(o) === key(l), r = lines.slice(0, k).findLast(like) ?? lines.slice(k + 1).find(like);
+    if (!r) return l;
+    const from = l.chars[0][1], was = r.chars[0][1], long = r.chars.at(-1)[1] - was, room = ((lines[k + 1]?.chars[0][1] ?? Infinity) - from) * 0.95, fit = long > 0 ? Math.min(1, room / long) : 1;
+    return { ...l, chars: l.chars.map(([c, , ...rest], i) => [c, from + (r.chars[i][1] - was) * fit, ...rest]) };
+  });
+}
+
 const LONG = 7, MOST = 18, ROWS = 30, cutter = new Intl.Segmenter('ja', { granularity: 'word' });
 /** Cuts a line into phrases short enough to stand on the page: at pauses, spaces and commas, or before a new word once there is enough. */
 function phrases(chars) {

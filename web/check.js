@@ -208,7 +208,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn, short, show, data, reset } = await import('./words.js'), { titles, tags, linesOf, align, slide, keep, sharpen, plan } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset } = await import('./words.js'), { titles, tags, linesOf, align, slide, keep, sharpen, again: like, plan } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -238,6 +238,10 @@ export async function lyrics() {
   // Asked again for exactly these words: the sure ones say when, the rest go in between, and two letters are not enough.
   const exact = sharpen(got.lines, new Map([[0, [16.5, undefined, 17.5, undefined, 18.5, 19, 19.5, 20]], [1, [22, 22.2]]]));
   tests.asked = Math.abs(exact[0].chars[1][1] - 17) < 0.01 && Math.abs(exact[0].chars[3][1] - 18) < 0.01 && !exact[0].guess && exact[1] === got.lines[1];
+  // Not heard yet, but sung before: the same rhythm, squeezed if the next line starts sooner.
+  const beat = (at, times, guess, word = 'ねこがなく') => ({ guess, chars: [...word].map((c, i) => [c, at + times[i], 1, 0, 1]) }), swing = [0, 0.1, 1, 1.1, 2], flatOne = [0, 0.2, 0.4, 0.6, 0.8], near2 = (l, want) => l.chars.every((c, i) => Math.abs(c[1] - want[i]) < 0.01);
+  const sungAgain = like([beat(1, swing, false), beat(10, flatOne, true), beat(11, flatOne, true), beat(20, flatOne, false), beat(30, flatOne, true, 'ほかのうた')]);
+  tests.again = near2(sungAgain[1], swing.map(t => 10 + t * 0.475)) && near2(sungAgain[2], swing.map(t => 11 + t)) && near2(sungAgain[3], flatOne.map(t => 20 + t)) && near2(sungAgain[4], flatOne.map(t => 30 + t));
   // A translation under each line, a moment later.
   tests.translated = linesOf({ syncedLyrics: '[00:01.00]青い時計が止まる\n[00:01.10]蓝色时钟停止\n[00:05.00]静かな駅で待つ\n[00:05.10]在安静车站' }).map(l => l.at).join() === '1,5';
   tests.stamps = linesOf({ syncedLyrics: '[01:02:50] 青い\n[01:05.25]時計\n[01:09] 朝' }).map(l => l.at).join() === '62.5,65.25,69';

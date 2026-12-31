@@ -185,7 +185,7 @@ let live = null;
 async function follow({ song, live: length, name, tag }) {
   const along = live = length ? { x: song = new Float32Array(Math.ceil(length * RATE)), there: new Uint8Array(Math.ceil(length * 10)) } : null;
   const mine = ++era, long = song.length / RATE, todo = [], heard = [], eager = [], ears = new Map(), asked = new Map();
-  let sheets = [], best = null, deaf = null, locked = false;
+  let sheets = [], best = null, deaf = null, locked = false, chosen = null;
   for (let t = 0; t < long - 1; t += WINDOW - 2 * EDGE) todo.push(t);
   const total = todo.length;
   // The words are known now, so each part is asked when they are sung. Again only if they turn out to belong elsewhere.
@@ -208,7 +208,11 @@ async function follow({ song, live: length, name, tag }) {
     best = null;
     if (along && !deaf) {
       // Only what was sung so far is known, but the lyrics have times: once it is clear how far those are off, all that comes next is right too.
-      const [f] = sheets.map(s => ({ s, ...slide(s.lines, heard.concat(now)) })).filter(f => f.sure).sort((a, b) => b.points - a.points);
+      // Known songs are there twenty times over, cut and timed a little differently. Changing between those makes the words jump, so the one in use
+      // stays until another is clearly better, and to begin with one as long as this recording comes before a live version.
+      const worth = f => f.points * (Math.abs(f.s.long - long) < 3 ? 1.2 : 1) * (f.s === chosen ? 1.2 : 1);
+      const [f] = sheets.map(s => ({ s, ...slide(s.lines, heard.concat(now)) })).filter(f => f.sure).sort((a, b) => worth(b) - worth(a));
+      chosen = f?.s ?? chosen;
       if (f) best = { s: f.s, ...align(f.s.lines, heard, false, false, f.shift) };
       locked = !!best;
     } else if (!deaf) {

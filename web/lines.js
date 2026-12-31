@@ -92,6 +92,15 @@ export function written(lines) {
   const L = lay(lines);
   return lines.map((_, line) => ({ line, guess: true, chars: L.filter(l => l.line === line).map(l => [l.c, l.est, 1, l.cut, l.size]) })).filter(l => l.chars.length);
 }
+/** Takes over a new plan at second `now`, but leaves what is on screen as it is: nobody should see the words they are reading change.
+ * A phrase heard too late, half a second in, does not come any more: it would only flash by. What is over stays in the plan, for when the song is wound back. */
+export function keep(old, fresh, now) {
+  const on = old.filter(p => p.at <= now && p.out > now);
+  if (!on.length) return fresh.filter(p => p.at > now - 0.5 || p.out <= now);
+  const from = on[0].at, end = Math.max(...on.map(p => p.out)), shown = on.map(p => p.text).join(' ');
+  const rest = fresh.filter(p => p.at >= end || (p.at > now && !shown.includes(p.text)));
+  return [...fresh.filter(p => p.at < from && p.out <= now).map(p => ({ ...p, out: Math.min(p.out, from) })), ...on.map(p => ({ ...p, out: Math.min(p.out, rest[0]?.at ?? p.out) })), ...rest];
+}
 /**
  * How many seconds later than the lyrics' own times this recording is, from the first few words on: slides all lyrics along what was heard
  * and takes the place where most of it fits, rare characters counting more. `sure` when that place cannot be chance: over eight songs, lyrics

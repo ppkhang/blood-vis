@@ -208,7 +208,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn, short, show, data, reset } = await import('./words.js'), { titles, tags, linesOf, align, slide, sharpen, plan } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset } = await import('./words.js'), { titles, tags, linesOf, align, slide, keep, sharpen, plan } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -259,6 +259,10 @@ export async function lyrics() {
   const five = [10, 14, 18, 22, 26].map((at, k) => ({ at, text: ['さかなとねこが', 'まどをあけたら', 'よるのうみへ', 'ふねをだすよ', 'ほしをひろう'][k] }));
   const told = align(five, [...as('さかなとねこが', 0.9, 16), ...as('まどをあけたら', 0.9, 20), ...as('よるのうみへ', 0.9, 24), ...as('ふねをだすよ', 0.9, 29)], false, false, 6).lines;
   tests.slideOne = Math.abs(told[4].chars[0][1] - 32) < 0.2;
+  // At second 5 the first line is on screen: it stays, the same line timed anew does not come twice, and what follows is taken over.
+  const said = (text, at, out) => ({ text, at, out }), kept = keep([said('さかな', 4, 6), said('ふる', 6, 8)], [said('さか', 4.5, 5.2), said('かな', 5.2, 5.8), said('ねこ', 5.8, 7), said('いぬ', 7, 8)], 5);
+  tests.keepLate = keep([], [said('さか', 1, 2), said('かな', 4, 6), said('ねこ', 6, 7)], 5).map(p => p.text).join() === 'さか,ねこ' && keep([said('さかな', 4, 6)], [said('とり', 1, 2), said('さかな', 4.2, 6)], 5).map(p => p.text).join() === 'とり,さかな';
+  tests.keep = kept.map(p => p.text).join() === 'さかな,ねこ,いぬ' && kept[0].out === 5.8 && keep([said('さかな', 1, 2)], [said('ねこ', 6, 7)], 5).length === 1;
   tests.slideNot = !slide(own, as('ぼくらはきょうもてくてくあるいた', 0.9, 16)).sure && !slide(own, as('さか', 0.9, 16)).sure && !slide(own, []).sure;
   tests.version = titles('【MV】Some Song Acoustic Ver. _ Singer.mp3').includes('Some Song');
   tests.otherSong = other.score < 0.1;

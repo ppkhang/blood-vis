@@ -1,5 +1,5 @@
 // Where the sound comes from. Everything ends up in one analyser that form.js reads.
-import { tags } from './lines.js';
+import { tags, keep } from './lines.js';
 import { videoIn, search, player } from './tube.js';
 const $ = id => document.getElementById(id);
 let ctx, source, stream;
@@ -43,6 +43,7 @@ export function stop() {
   tap = null;
   $('tube').hidden = true;
   $('tube').replaceChildren();
+  shown = [];
   onPlan?.([]);
 }
 
@@ -138,7 +139,7 @@ async function listenAlong(mine) {
   };
 }
 
-let worker, onPlan, ready, say = () => {};
+let worker, onPlan, ready, say = () => {}, shown = [];
 /** Where the song is right now, in seconds, or null when that is not known. */
 export const songTime = () => song ? $('audio').currentTime : tube ? tube.clock() : null;
 /** Turns lyrics on or off. `take` gets the words to show, `tell` gets news about it. */
@@ -157,7 +158,8 @@ function ear() {
     if (made !== worker || !(song || tube)) return;
     ready?.();
     if (data.error) return say(`Lyrics stopped: ${data.error}`);
-    onPlan?.(data.plan);
+    shown = tube ? keep(shown, data.plan, tube.clock()) : data.plan;
+    onPlan?.(shown);
     if (tube && !data.deaf) say(data.sheet ? `Lyrics: from ${data.from}, matched.` : data.guess ? `Lyrics: from ${data.from}, checking them against the singing...` : 'Lyrics: listening along...');
     else if (!data.done) say(`Lyrics: ${Math.round(data.read * 100)}% read${data.sheet ? `, matched with ${data.from}` : ''}`);
     else say(data.sheet ? `Lyrics: from ${data.from}, matched.` : data.deaf ? 'Lyrics: none found, and the speech model is not installed.' : data.plan.length ? 'Lyrics: none found online, showing what the model heard.' : 'Lyrics: no Japanese singing found.');

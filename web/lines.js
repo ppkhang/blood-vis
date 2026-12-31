@@ -5,6 +5,8 @@ import { wordsIn, repeatIn } from './words.js';
 const plain = c => c.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, x => String.fromCharCode(x.charCodeAt(0) - 96)).replace(/[^\p{L}\p{N}ー]/gu, '');
 // What is worth showing: letters, and the apostrophe inside a word. English letters go by much faster than Japanese ones.
 const letter = c => plain(c) || (/['’]/.test(c) ? "'" : ''), latin = c => /[\p{Script=Latin}0-9'’]/u.test(c), size = c => latin(c) ? 0.4 : 1;
+// How many letters of a line have to be heard before they say where it is.
+const enough = n => Math.max(Math.min(3, n), n * 0.35);
 const median = a => a.sort((x, y) => x - y)[a.length >> 1];
 
 /** Title and artist as written in the file's first bytes (MP3, or anything with TITLE= in it), or ''. */
@@ -51,11 +53,15 @@ export function titles(name, { title = '', artist = '' } = {}) {
 export function linesOf({ syncedLyrics, plainLyrics }) {
   const lines = [];
   for (const l of (syncedLyrics || plainLyrics || '').split(/\r?\n/)) {
-    const stamps = [...l.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)], text = l.replace(/\[[^\]]*\]|<[^>]*>/g, '').trim();
+    const stamps = [...l.matchAll(/\[(\d+):(\d+)(?:[.:](\d+))?\]/g)], text = l.replace(/\[[^\]]*\]|<[^>]*>/g, '').trim();
     if (!text || /^(作詞|作曲|編曲|歌詞?|詞|曲|唄|vocals?|lyrics?|music|arrange\w*|written|composed)\s*(by)?\s*[:：]/i.test(text)) continue;
-    if (syncedLyrics) for (const [, m, s] of stamps) lines.push({ at: m * 60 + +s, text }); else lines.push({ at: null, text });
+    if (syncedLyrics) for (const [, m, s, part = 0] of stamps) lines.push({ at: m * 60 + +`${s}.${part}`, text }); else lines.push({ at: null, text });
   }
-  return syncedLyrics ? lines.sort((a, b) => a.at - b.at) : lines;
+  if (!syncedLyrics) return lines;
+  // Two lines for the same moment: the second is a translation, or the same in Latin letters.
+  const kana = l => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(l.text), same = [];
+  for (const l of lines.sort((a, b) => a.at - b.at)) if (l.at - (same.at(-1)?.[0].at ?? -1) < 0.15) same.at(-1).push(l); else same.push([l]);
+  return same.map(s => s.find(kana) ?? s[0]);
 }
 
 /**
@@ -82,7 +88,7 @@ export function align(lines, heard, done, front = done) {
     for (let j = 0; j + 2 < m; j++) for (const i of where.get(piece(H, j)) ?? []) gaps.push(H[j].t - L[i].est);
     for (const g of gaps) for (const b of [-1, 0, 1]) bins.set(Math.round(g) + b, (bins.get(Math.round(g) + b) ?? 0) + 1);
     // A chorus fits every time it comes, so when it is close the smaller shift wins.
-    const pull = ([g, v]) => v / (1 + Math.abs(g) / 100), [at, votes] = [...bins].sort((a, b) => pull(b) - pull(a))[0] ?? [0, 0];
+    const pull = ([g, v]) => v / (1 + Math.abs(g) / 30), [at, votes] = [...bins].sort((a, b) => pull(b) - pull(a))[0] ?? [0, 0];
     if (votes >= Math.max(5, m * 0.08)) shift = median(gaps.filter(g => Math.abs(g - at) <= 1.5));
   }
   // Without times to go by, a piece from the middle could be laid over the wrong chorus.
@@ -110,7 +116,12 @@ export function align(lines, heard, done, front = done) {
     if (b - a >= (shift === null ? 3 : 2)) for (let k = a; k < b; k++) { L[pairs[k][0]].t = H[pairs[k][1]].t; kept++; }
   }
   const out = lines.map((_, line) => ({ chars: L.filter(l => l.line === line) }));
-  for (const l of out) { const known = l.chars.filter(c => c.t !== undefined && c.est !== null); l.shift = known.length ? median(known.map(c => c.t - c.est)) : null; }
+  for (const l of out) {
+    const known = l.chars.filter(c => c.t !== undefined && c.est !== null);
+    // Two or three letters may match by chance. Where the lyrics have times, those are the better guess then.
+    if (known.length < enough(l.chars.length)) for (const c of known.splice(0)) c.t = undefined;
+    l.shift = known.length ? median(known.map(c => c.t - c.est)) : null;
+  }
   out.forEach((l, k) => {
     const known = l.chars.map((c, i) => c.t === undefined ? -1 : i).filter(i => i >= 0);
     if (known.length) l.chars.forEach((c, i) => {
@@ -133,7 +144,28 @@ export function align(lines, heard, done, front = done) {
     const from = out[a].chars.at(-1)?.t, to = out[b]?.chars[0].t, lost = out.slice(a + 1, b).flatMap(l => l.chars), whole = lost.reduce((x, c) => x + size(c.c), 0) + 2, each = (to - from) / whole;
     if (from !== undefined && each > 0.08 && each < 0.4) lost.reduce((x, c) => { c.t = from + x * each; return x + size(c.c); }, 1);
   }
-  return { score: kept / m, shift, lines: out.filter(l => l.chars.length && l.chars[0].t !== undefined).map(l => ({ guess: !!l.guess, chars: l.chars.map(c => [c.c, c.t, 1, c.cut]) })) };
+  return { score: kept / m, shift, lines: out.map((l, line) => ({ ...l, line })).filter(l => l.chars.length && l.chars[0].t !== undefined).map(l => ({ line: l.line, guess: !!l.guess, chars: l.chars.map(c => [c.c, c.t, 1, c.cut]) })) };
+}
+
+/**
+ * Puts lines from align() where the model found each character when it was asked for exactly these words. `sung` maps a line's number
+ * to a second for every character, or undefined where it was not sure. Those go in between, or keep their distance to the nearest one.
+ */
+export function sharpen(lines, sung) {
+  let last = -Infinity;
+  return lines.map(l => {
+    const found = sung.get(l.line), known = [];
+    let end = last;
+    l.chars.forEach((c, i) => { if (found?.[i] !== undefined && found[i] > end) { known.push(i); end = found[i]; } });
+    // A few letters alone may be anything.
+    if (known.length < enough(l.chars.length)) return l;
+    last = end;
+    const run = (x, y) => l.chars.slice(x, y).reduce((s, c) => s + size(c[0]), 0);
+    return { ...l, guess: false, chars: l.chars.map(([c, t, ...rest], i) => {
+      const a = known.findLast(x => x <= i), b = known.find(x => x >= i), near = a ?? b;
+      return [c, a !== undefined && b !== undefined && a < b ? found[a] + (found[b] - found[a]) * run(a, i) / run(a, b) : found[near] + t - l.chars[near][1], ...rest];
+    }) };
+  });
 }
 
 const LONG = 7, MOST = 18, cutter = new Intl.Segmenter('ja', { granularity: 'word' });
@@ -151,8 +183,9 @@ function phrases(chars) {
     const enough = now?.length > 2 && word[0][1] - now[0][1] > 0.7;
     if (!now || word[0][3] === 1 || word[0][1] - now.at(-1)[1] > 0.6 || wide > LONG || letters > MOST || (enough && !kana)) out.push(word); else now.push(...word);
   }
-  // One leftover sung at once with the phrase before it belongs to it.
-  return out.reduce((a, p) => { const b = a.at(-1); if (b && p.length === 1 && b.length < LONG && p[0][1] - b.at(-1)[1] < 0.5) b.push(...p); else a.push(p); return a; }, []);
+  // Gone before it can be read: what follows so soon joins it, if there is room. So does one leftover sung at once with the phrase before it.
+  const room = (a, b) => [...a, ...b].reduce((x, c) => x + (latin(c[0]) ? 0.55 : 1), 0) <= LONG + 3 && a.length + b.length + [...a, ...b].filter(c => c[3] === 2).length < MOST;
+  return out.reduce((a, p) => { const b = a.at(-1); if (b && room(b, p) && (p[0][1] - b[0][1] < 0.4 || (p.length === 1 && p[0][1] - b.at(-1)[1] < 0.5))) b.push(...p); else a.push(p); return a; }, []);
 }
 /** What to show, as [{ text, at, times, out }]: when it starts, when each character is sung, and when it goes. `heard` and `eager` are the model's, `lines` come from align(). */
 export function plan(heard, eager, lines) {

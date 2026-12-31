@@ -82,7 +82,7 @@ export async function forms() {
 }
 
 /** Plays test tracks through the real page at an exact 60 frames a second and lays 16 moments out over it. */
-/** `sung`: words to pretend were heard, as [second sung, second known, word], or with a fourth, the second it stops: a sound over and over. */
+/** `sung`: phrases to show, as [{ text, at, times, out }]. */
 export async function film(names, each = 14, from = 4, sung = []) {
   // 'dense': the squashed rock mix.
   // No names: the song with a build-up and a drop.
@@ -208,7 +208,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn } = await import('./words.js'), { titles, tags, linesOf, align, plan } = await import('./lines.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn } = await import('./words.js'), { titles, tags, linesOf, align, sharpen, plan } = await import('./lines.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -235,6 +235,12 @@ export async function lyrics() {
   // The song opens with its chorus, which comes back a minute later: the first one was meant.
   const chorus = '青い時計が止まる静かな駅で待つ', back = linesOf({ syncedLyrics: `[00:01.00]${chorus}\n[00:30.00]朝が来るまで歩く\n[01:10.00]${chorus}` });
   tests.firstChorus = Math.abs(align(back, as(chorus, 0.9, 1.4), false).shift) < 3;
+  // Asked again for exactly these words: the sure ones say when, the rest go in between, and two letters are not enough.
+  const exact = sharpen(got.lines, new Map([[0, [16.5, undefined, 17.5, undefined, 18.5, 19, 19.5, 20]], [1, [22, 22.2]]]));
+  tests.asked = Math.abs(exact[0].chars[1][1] - 17) < 0.01 && Math.abs(exact[0].chars[3][1] - 18) < 0.01 && !exact[0].guess && exact[1] === got.lines[1];
+  // A translation under each line, a moment later.
+  tests.translated = linesOf({ syncedLyrics: '[00:01.00]青い時計が止まる\n[00:01.10]蓝色时钟停止\n[00:05.00]静かな駅で待つ\n[00:05.10]在安静车站' }).map(l => l.at).join() === '1,5';
+  tests.stamps = linesOf({ syncedLyrics: '[01:02:50] 青い\n[01:05.25]時計\n[01:09] 朝' }).map(l => l.at).join() === '62.5,65.25,69';
   tests.version = titles('【MV】Some Song Acoustic Ver. _ Singer.mp3').includes('Some Song');
   tests.otherSong = other.score < 0.1;
   const all = plan(heard, [], got.lines);

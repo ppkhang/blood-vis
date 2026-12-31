@@ -1,7 +1,7 @@
 // The lyrics ear, in its own thread: reads a whole song file ahead of the music with ReazonSpeech k2-v2, looks the lyrics up
 // on lrclib.net, and sends back which word to show when, better and better as it gets further.
 import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
-import { titles, linesOf, align, plan } from './lines.js';
+import { titles, linesOf, align, sharpen, plan } from './lines.js';
 
 const RATE = 16000, WINDOW = 8, EDGE = 0.5, PAD = 0.5, MATCH = 0.3;
 ort.env.wasm.wasmPaths = { wasm: new URL('./models/lib/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href };
@@ -37,34 +37,113 @@ function features(x) {
   return [out, T];
 }
 
-let enc, dec, join, chars;
+let enc, dec, join, chars, number;
 async function load() {
   const get = n => ort.InferenceSession.create(new URL(`./models/reazon/${n}-epoch-99-avg-1.int8.onnx`, import.meta.url).href, { executionProviders: ['wasm'] });
   const list = await fetch(new URL('./models/reazon/tokens.txt', import.meta.url));
   if (!list.ok) throw new Error('The speech model is not in web/models/reazon');
   chars = [];
   for (const l of (await list.text()).split('\n')) { const i = l.lastIndexOf('\t'); if (i > 0) chars[+l.slice(i + 1)] = l.slice(0, i); }
+  number = new Map(chars.map((c, i) => [c, i]));
   enc = await get('encoder'); dec = await get('decoder'); join = await get('joiner');
 }
-/** Every character heard in `x`, as [character, second, how sure]. `eager`: how readily it guesses instead of staying silent. */
-async function read(x, eager = 0) {
+const run = async (net, ...feeds) => (await net.run(Object.fromEntries(net.inputNames.map((n, i) => [n, feeds[i]]))))[net.outputNames[0]];
+/** What the model makes of `x`, 25 steps a second: both questions below are asked of this. */
+async function hear(x) {
   const pad = PAD * RATE, y = new Float32Array(x.length + 2 * pad);
   y.set(x, pad);
-  const [f, T] = features(y), run = async (net, ...feeds) => (await net.run(Object.fromEntries(net.inputNames.map((n, i) => [n, feeds[i]]))))[net.outputNames[0]];
-  const heard = await run(enc, new ort.Tensor('float32', f, [1, T, BANDS]), new ort.Tensor('int64', BigInt64Array.of(BigInt(T)), [1])), [, L, D] = heard.dims;
-  const after = (a, b) => run(dec, new ort.Tensor('int64', BigInt64Array.of(BigInt(a), BigInt(b)), [1, 2]));
+  const [f, T] = features(y), { data, dims } = await run(enc, new ort.Tensor('float32', f, [1, T, BANDS]), new ort.Tensor('int64', BigInt64Array.of(BigInt(T)), [1]));
+  return { data, steps: dims[1], wide: dims[2], each: y.length / RATE / dims[1] };
+}
+const states = new Map();
+/** The model's memory after the characters `a` and `b`. The same pairs come up all the time. */
+async function after(a, b) {
+  const k = a * 65536 + b;
+  if (!states.has(k)) states.set(k, (await run(dec, new ort.Tensor('int64', BigInt64Array.of(BigInt(a), BigInt(b)), [1, 2]))).data.slice());
+  return states.get(k);
+}
+/** How likely every character is, for many [step, state] at once: asking one by one takes ten times as long. */
+async function likely(h, asks) {
+  const n = asks.length, a = new Float32Array(n * h.wide), b = new Float32Array(n * h.wide);
+  asks.forEach(([step, state], i) => { a.set(h.data.subarray(step * h.wide, (step + 1) * h.wide), i * h.wide); b.set(state, i * h.wide); });
+  return (await run(join, new ort.Tensor('float32', a, [n, h.wide]), new ort.Tensor('float32', b, [n, h.wide]))).data;
+}
+/**
+ * First question: what is sung? Every character, as [character, second, how sure]. `push`: how readily it guesses instead of staying
+ * silent. Without one it gives up on whole windows of loud music, and which ones hangs on where the window happens to start.
+ */
+async function read(h, push) {
+  const out = [], MANY = 8;
   let old = 0, state = await after(0, 0);
-  const out = [];
-  for (let t = 0; t < L; t++) {
-    const v = (await run(join, new ort.Tensor('float32', heard.data.slice(t * D, (t + 1) * D), [1, D]), state)).data;
-    v[0] -= eager;
-    let k = 0, sum = 0;
-    for (let i = 1; i < v.length; i++) if (v[i] > v[k]) k = i;
-    if (!k) continue;
-    for (let i = 0; i < v.length; i++) sum += Math.exp(v[i] - v[k]);
-    out.push([chars[k], t * y.length / RATE / L - PAD, 1 / sum]);
-    state = await after(old, k);
-    old = k;
+  for (let t = 0; t < h.steps; ) {
+    const n = Math.min(MANY, h.steps - t), all = await likely(h, Array.from({ length: n }, (_, i) => [t + i, state])), V = all.length / n;
+    let i = 0;
+    for (; i < n; i++) {
+      const v = all.subarray(i * V, (i + 1) * V);
+      let k = 1, sum = 0;
+      for (let x = 2; x < V; x++) if (v[x] > v[k]) k = x;
+      if (v[0] - push >= v[k]) continue;
+      for (let x = 0; x < V; x++) sum += Math.exp(v[x] - v[k]);
+      out.push([chars[k], (t + i) * h.each - PAD, 1 / sum]);
+      state = await after(old, k);
+      old = k;
+      i++;
+      break;
+    }
+    t += i;
+  }
+  return out;
+}
+/**
+ * Second question: when is this sung? `ask` holds the characters as { k: number in the model's list, t: second it should be around }.
+ * Gives each a second, or undefined where it cannot be told. The best way through all steps, with every character up to NEAR seconds off.
+ */
+const NEAR = 1.5, SKIP = -5, CLEAR = -2.5;
+async function find(h, ask) {
+  const n = ask.length, asks = [], rows = [], when = s => s * h.each - PAD, held = [];
+  for (let u = 0; u <= n; u++) held.push(await after(ask[u - 2]?.k ?? 0, ask[u - 1]?.k ?? 0));
+  for (let s = 0; s < h.steps; s++) {
+    const row = [];
+    for (let u = 0; u <= n; u++) if ((!u || ask[u - 1].t - NEAR <= when(s)) && (u === n || ask[u].t + NEAR >= when(s))) { row.push([u, asks.length]); asks.push([s, held[u]]); }
+    rows.push(row);
+  }
+  // For each: how likely silence is, and the next character.
+  const quiet = new Float32Array(asks.length), next = new Float32Array(asks.length), at = rows.flat();
+  for (let i = 0; i < asks.length; i += 128) {
+    const some = asks.slice(i, i + 128), all = await likely(h, some), V = all.length / some.length;
+    some.forEach((_, j) => {
+      const v = all.subarray(j * V, (j + 1) * V), k = ask[at[i + j][0]]?.k;
+      let top = -Infinity, sum = 0;
+      for (let x = 0; x < V; x++) if (v[x] > top) top = v[x];
+      for (let x = 0; x < V; x++) if (v[x] > top - 10) sum += Math.exp(v[x] - top);
+      const whole = top + Math.log(sum);
+      quiet[i + j] = v[0] - whole;
+      next[i + j] = k ? v[k] - whole : -6;
+    });
+  }
+  let best = new Float64Array(n + 1).fill(-Infinity);
+  const how = [];
+  for (const [u] of rows[0]) best[u] = 0;
+  for (const row of rows) {
+    const now = new Float64Array(n + 1).fill(-Infinity), way = new Int8Array(n + 1), late = new Uint8Array(n + 1);
+    // Left the row behind: that character was not sung where it should be.
+    const first = row[0]?.[0] ?? n;
+    for (let u = 0; u < first; u++) if (best[u] + SKIP > best[u + 1]) { best[u + 1] = best[u] + SKIP; late[u + 1] = 1; }
+    for (const [u, i] of row) {
+      if (best[u] + quiet[i] > now[u]) { now[u] = best[u] + quiet[i]; way[u] = 0; }
+      if (u < n && best[u] + next[i] > now[u + 1]) { now[u + 1] = best[u] + next[i]; way[u + 1] = 1; }
+      if (u < n && now[u] + SKIP > now[u + 1]) { now[u + 1] = now[u] + SKIP; way[u + 1] = 2; }
+    }
+    best = now;
+    how.push([way, late]);
+  }
+  const out = Array(n).fill(undefined);
+  let u = best.indexOf(Math.max(...best));
+  for (let s = h.steps - 1; s >= 0 && u; s--) {
+    const [way, late] = how[s];
+    while (u && way[u] === 2) u--;
+    if (u && way[u] === 1) { u--; const i = rows[s].find(r => r[0] === u)?.[1]; if (next[i] > CLEAR) out[u] = when(s); }
+    while (u && late[u]) u--;
   }
   return out;
 }
@@ -85,14 +164,25 @@ async function lookUp(name, tag) {
   return [...new Map([...found.values()].map(s => [s.lines.map(l => l.text).join('') + (s.lines[0]?.at != null), s])).values()];
 }
 
-let era = 0, at = 0, ears;
+let era = 0, at = 0, model;
 /** Reads one song. `song` is mono at 16 kHz. Starts where the music is, and does what was skipped last. */
 async function follow({ song, name, tag }) {
-  const mine = ++era, long = song.length / RATE, todo = [], heard = [], eager = [];
+  const mine = ++era, long = song.length / RATE, todo = [], heard = [], eager = [], ears = new Map(), asked = new Map();
   let sheets = [], best = null, deaf = null;
   for (let t = 0; t < long - 1; t += WINDOW - 2 * EDGE) todo.push(t);
   const total = todo.length;
-  const tell = done => {
+  // The words are known now, so each part is asked when they are sung. Again only if they turn out to belong elsewhere.
+  const settle = async () => {
+    for (const [t, h] of ears) {
+      if (!best || mine !== era) return;
+      const ask = best.lines.flatMap(l => l.chars.map(([c, s], i) => ({ line: l.line, i, k: number.get(c), t: s }))).filter(c => c.t > t - 0.5 && c.t < t + WINDOW + 0.5);
+      const key = best.s.id, old = asked.get(t);
+      if (!ask.length || (old?.key === key && old.many === ask.length && Math.abs(old.mean - ask.reduce((a, c) => a + c.t, 0) / ask.length) < 0.3)) continue;
+      asked.set(t, { key, many: ask.length, mean: ask.reduce((a, c) => a + c.t, 0) / ask.length, found: (await find(h, ask.map(c => ({ k: c.k, t: c.t - t })))).map((s, i) => [ask[i], s === undefined ? s : s + t]).filter(([, s]) => s !== undefined && inside(s, t)) });
+    }
+  };
+  const inside = (s, t) => (s >= t + EDGE || !t) && (s < t + WINDOW - EDGE || t + WINDOW >= long);
+  const tell = async done => {
     if (mine !== era) return;
     const by = (a, b) => a[1] - b[1];
     heard.sort(by); eager.sort(by);
@@ -115,10 +205,17 @@ async function follow({ song, name, tag }) {
         if (heard.length > 40) sheets = fits.filter(f => f.score > best.score * 0.8).slice(0, 4).map(f => f.s);
       }
     }
-    postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, sheet: !!best, score: best?.score ?? 0, tried: sheets.length, deaf });
+    if (best && !deaf) {
+      await settle();
+      if (mine !== era) return;
+      const sung = new Map();
+      for (const { key, found } of asked.values()) if (key === best.s.id) for (const [c, s] of found) { if (!sung.has(c.line)) sung.set(c.line, []); sung.get(c.line)[c.i] = s; }
+      best.lines = sharpen(best.lines, sung);
+    }
+    postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, sheet: !!best, score: best?.score ?? 0, tried: sheets.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf });
   };
   const looked = lookUp(name, tag).then(s => { sheets = s; });
-  try { await (ears ??= load()); } catch (e) { ears = null; deaf = e.message; todo.length = 0; }
+  try { await (model ??= load()); } catch (e) { model = null; deaf = e.message; todo.length = 0; }
   while (todo.length && mine === era) {
     const i = Math.max(0, todo.findIndex(t => t + WINDOW > at)), [t] = todo.splice(i, 1), x = song.slice(t * RATE, (t + WINDOW) * RATE), began = performance.now();
     const loud = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
@@ -126,22 +223,23 @@ async function follow({ song, name, tag }) {
     if (loud > 0.003) {
       for (let k = 0; k < x.length; k++) x[k] *= 0.9 / loud;
       // Neighbouring windows overlap, and each keeps only its middle: words at the very edge are cut in half.
-      const keep = c => c.map(([a, s, p]) => [a, s + t, p]).filter(([, s]) => (s >= t + EDGE || !t) && (s < t + WINDOW - EDGE || t + WINDOW >= long)), got = keep(await read(x));
+      const keep = c => c.map(([a, s, p]) => [a, s + t, p]).filter(([, s]) => inside(s, t)), h = await hear(x), got = keep(await read(h, 1));
+      ears.set(t, h);
       heard.push(...got);
       // Loud, fast repeating makes the model go quiet. When it hears next to nothing, it gets a push to guess.
-      if (got.length < 10) eager.push(...keep(await read(x, 2)));
+      if (got.length < 10) eager.push(...keep(await read(h, 2)));
     }
-    if (todo.length) tell(false);
+    if (todo.length) await tell(false);
     // Well ahead: leave the processor to the picture.
     if (t > at + 30) await wait((performance.now() - began) * 0.5);
   }
   await looked;
-  tell(true);
+  await tell(true);
 }
 onmessage = ({ data }) => {
   if (data.at !== undefined) at = data.at;
   if (data.song) follow(data).catch(e => postMessage({ error: e.message }));
   if (data.forget) era++;
   // Loading takes a few seconds, so it starts before there is a song.
-  if (data.warm) (ears ??= load()).catch(() => { ears = null; });
+  if (data.warm) (model ??= load()).catch(() => { model = null; });
 };

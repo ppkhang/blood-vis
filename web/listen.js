@@ -150,18 +150,32 @@ async function find(h, ask) {
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 /** Everything that might be this song. Only guessed titles are sent, one after another, as the service asks. */
+/** Lyrics from lrclib.net, which often has times. */
+async function lrclib(q) {
+  const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, { headers: { 'Lrclib-Client': 'music-visualizer' }, signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(res.status);
+  return (await res.json()).filter(r => !r.instrumental && (r.syncedLyrics || r.plainLyrics)).map(r => ({ id: r.id, from: 'LRCLIB', long: r.duration, lines: linesOf(r) }));
+}
+/** VocaDB, and UtaiteDB for cover singers, which runs on the same software. Songs by their exact name, never with times. */
+const vocadb = (host, from) => async q => {
+  const res = await fetch(`https://${host}/api/songs?${new URLSearchParams({ query: q, nameMatchMode: 'Exact', maxResults: 5, sort: 'FavoritedTimes', fields: 'Lyrics', lang: 'Default' })}`, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(res.status);
+  return (await res.json()).items.flatMap(s => s.lyrics.filter(l => l.translationType === 'Original' && l.value).map(l => ({ id: host + l.id, from, long: s.lengthSeconds, lines: linesOf({ plainLyrics: l.value }) })));
+};
+/** What every site has for these titles. A site that does not answer is left out: the others, or the model alone, will do. */
 async function lookUp(name, tag) {
-  const found = new Map();
-  for (const q of titles(name, tag)) {
-    try {
-      const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, { headers: { 'Lrclib-Client': 'music-visualizer' }, signal: AbortSignal.timeout(15000) });
-      if (res.status === 429 || res.status === 503) break;
-      if (res.ok) for (const r of await res.json()) if (!r.instrumental && (r.syncedLyrics || r.plainLyrics)) found.set(r.id, { id: r.id, long: r.duration, lines: linesOf(r) });
-    } catch { break; } // offline: the model alone will do
-    await wait(300);
-  }
-  // The same lyrics are often there many times over.
-  return [...new Map([...found.values()].map(s => [s.lines.map(l => l.text).join('') + (s.lines[0]?.at != null), s])).values()];
+  const found = await Promise.all([lrclib, vocadb('vocadb.net', 'VocaDB'), vocadb('utaitedb.net', 'UtaiteDB')].map(async ask => {
+    const got = new Map();
+    for (const q of titles(name, tag)) {
+      try { for (const s of await ask(q)) got.set(s.id, s); } catch { break; }
+      await wait(300);
+    }
+    return [...got.values()];
+  }));
+  // The same lyrics are often there many times over. The first site to have them gets the credit.
+  const all = new Map();
+  for (const s of found.flat()) { const k = s.lines.map(l => l.text).join('') + (s.lines[0]?.at != null); if (s.lines.length && !all.has(k)) all.set(k, s); }
+  return [...all.values()];
 }
 
 let era = 0, at = 0, model;
@@ -209,7 +223,7 @@ async function follow({ song, live: length, name, tag }) {
     if (guess) {
       // A sheet with times for a recording of the same length has to be taken at its word.
       const s = sheets.filter(x => x.lines[0]?.at != null && Math.abs(x.long - long) < 2).sort((a, b) => Math.abs(a.long - long) - Math.abs(b.long - long))[0];
-      best = s && { score: 1, lines: written(s.lines) };
+      best = s && { s, score: 1, lines: written(s.lines) };
     }
     if (best && !guess) {
       await settle();
@@ -218,7 +232,7 @@ async function follow({ song, live: length, name, tag }) {
       for (const { key, found } of asked.values()) if (key === best.s.id) for (const [c, s] of found) { if (!sung.has(c.line)) sung.set(c.line, []); sung.get(c.line)[c.i] = s; }
       best.lines = sharpen(best.lines, sung);
     }
-    postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, guess: !!(best && guess), sheet: !!(best && (deaf || !guess)), score: best?.score ?? 0, tried: sheets.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf });
+    postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, guess: !!(best && guess), sheet: !!(best && (deaf || !guess)), from: best?.s.from, score: best?.score ?? 0, tried: sheets.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf });
   };
   const looked = lookUp(name, tag).then(s => {
     // Without times, lyrics say nothing about what comes next.

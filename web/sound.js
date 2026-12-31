@@ -158,9 +158,9 @@ function ear() {
     ready?.();
     if (data.error) return say(`Lyrics stopped: ${data.error}`);
     onPlan?.(data.plan);
-    if (tube && !data.deaf) say(data.sheet ? 'Lyrics: matched with the real lyrics.' : data.guess ? 'Lyrics: found, checking them against the singing...' : 'Lyrics: listening along...');
-    else if (!data.done) say(`Lyrics: ${Math.round(data.read * 100)}% read${data.sheet ? ', matched with the real lyrics' : ''}`);
-    else say(data.sheet ? 'Lyrics: matched with the real lyrics.' : data.deaf ? 'Lyrics: none found, and the speech model is not installed.' : data.plan.length ? 'Lyrics: none found online, showing what the model heard.' : 'Lyrics: no Japanese singing found.');
+    if (tube && !data.deaf) say(data.sheet ? `Lyrics: from ${data.from}, matched.` : data.guess ? `Lyrics: from ${data.from}, checking them against the singing...` : 'Lyrics: listening along...');
+    else if (!data.done) say(`Lyrics: ${Math.round(data.read * 100)}% read${data.sheet ? `, matched with ${data.from}` : ''}`);
+    else say(data.sheet ? `Lyrics: from ${data.from}, matched.` : data.deaf ? 'Lyrics: none found, and the speech model is not installed.' : data.plan.length ? 'Lyrics: none found online, showing what the model heard.' : 'Lyrics: no Japanese singing found.');
   };
   made.onerror = e => { if (made === worker) { ready?.(); say(`Lyrics could not start: ${e.message ?? 'the page could not load the reader'}`, true); } };
   made.postMessage({ warm: true });

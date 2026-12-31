@@ -32,8 +32,14 @@ your browser and is only sent to Google. Google allows 100 searches a day.
 
 ## Lyrics
 
-Tick "Lyrics" and play a song file or YouTube. The page looks the lyrics up on [lrclib.net](https://lrclib.net) by the
-song's title (the sound itself stays on your PC) and shows them as they are sung. Covers use the original's lyrics.
+Tick "Lyrics" and play a song file or YouTube. The page looks the lyrics up by the song's title and shows them as
+they are sung. Covers use the original's lyrics. The title is sent to these sites, the sound itself stays on your PC:
+
+- [LRCLIB](https://lrclib.net), often with timings
+- [VocaDB](https://vocadb.net) and [UtaiteDB](https://utaitedb.net), without timings: Vocaloid songs and their covers
+
+The lyrics belong to whoever wrote them. This repo holds none.
+
 A file is read ahead. YouTube cannot be, so there the page listens along, and only lyrics with timings work.
 
 The speech model that lines the lyrics up with your file is **not in this repo**, because it is too big

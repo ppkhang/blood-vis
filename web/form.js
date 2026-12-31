@@ -578,7 +578,7 @@ export function step(dt, ear) {
       if (s[SCENE] === 3 || due?.bare) { boxes.length = 1; scenes.at(-1).bare = true; }
     }
   }
-  const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, sung: s[VOICE] > 0.3, power: Math.min(1, rule.loud / 4) }, W / H, still);
+  const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, sung: s[VOICE] > 0.3, power: Math.min(1, rule.loud / 4), force: s[VOICE] > 0.3 ? s[STRAIN] : 0.6 }, W / H, still);
   for (const [n, slot] of [['KICK', KICK], ['SNARE', SNARE], ['HAT', HAT], ['RIFF', RIFF], ['NOTE', NOTE], ['CHORD', CHORD], ['BEAT', BEAT], ['GAP', GAP], ['DROP', DROP]]) if (s[slot]) lamps[n] = now;
   if (build > 0.6) lamps.BUILD = now;
   if (s[RIFF]) push(0.5);

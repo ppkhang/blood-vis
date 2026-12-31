@@ -121,9 +121,9 @@ function place(text, aspect, power, pair, by, slot) {
 }
 /**
  * Fills `data` for this moment. `phrases` come from lines.js, `t` is where the song is in seconds or null, `hit` how hard a drum
- * lands right now, `held` how long the singer has been on one note, both 0 to 1, `sung` whether anyone sings. Returns { on, word }.
+ * lands right now, `held` how long the singer has been on one note, both 0 to 1, `sung` whether anyone sings, `force` how hard they push, 0 to 1. Returns { on, word }.
  */
-export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 1 }, aspect, calm) {
+export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 1, force = 0.6 }, aspect, calm) {
   const p = t === null ? undefined : phrases.findLast(p => p.at - 0.03 <= t && t < p.out);
   data.fill(0);
   nudge = Math.max(calm ? 0 : hit, nudge * Math.exp(-dt * 14));
@@ -143,7 +143,7 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
         pair = aspect > 1 && run.every(down) && [...run.map(p => p.text).join('')].reduce((a, x) => a * 31 + x.codePointAt(0) >>> 0, 7) % 5 < 3 ? 'down' : 'across';
       }
       if (stays) top.end = top.p.out + STAY;
-      cards = [...(stays ? [top] : []), top = { p, slot, look: place(p.text, aspect, power, pair, stays ? top.look : null, slot) }];
+      cards = [...(stays ? [top] : []), top = { p, slot, feel: [], look: place(p.text, aspect, power, pair, stays ? top.look : null, slot) }];
       log.push({ word: p.text, late: +(t - p.at).toFixed(3) });
     }
     top.end = p.out;
@@ -151,19 +151,23 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
   // The last word is still being sung: it stays until the singer lets go. Not for ever, as a guitar may pass for a singer.
   if (top && sung && t < Math.max(top.end, top.p.out) + 0.05) top.end = Math.max(top.end, Math.min(t + 0.15, top.p.out + HOLD));
   cards = cards.filter(c => t < c.end);
-  for (const c of cards) draw(c, t, c === top ? held : 0, calm);
+  for (const c of cards) draw(c, t, c === top ? held : 0, force, calm);
   return { on: cards.length > 0, word: cards.at(-1)?.p.text ?? '' };
 }
-function draw({ p, look, slot, end }, t, held, calm) {
+function draw({ p, look, slot, end, feel }, t, held, force, calm) {
   const { size, middle, tall, wide, at, first } = look, last = p.times.length - 1, leave = Math.min(1, (end - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07, box = slot * MOST * 2;
   p.times.forEach((when, i) => {
     const since = t - p.times[first[i]] + 0.03, age = t - when + 0.03;
     if (since < 0) return;
-    const pop = 1 + (calm ? 0 : 0.3 * Math.exp(-since * 28)), s = size * grow;
+    // Each one is as big as it was sung, and stays so. The page needs a moment to hear how hard that is.
+    if (since < 0.2 || feel[i] === undefined) feel[i] = force;
+    const shout = Math.max(0, Math.min(1, (feel[i] - 0.78) / 0.17)), soft = Math.max(0, Math.min(1, (0.52 - feel[i]) / 0.25)), s = size * grow * (1 + shout * 0.08 - soft * 0.2);
+    // Screamed ones slam in and shake, soft ones ease in.
+    const pop = 1 + (calm ? 0 : (0.3 + shout * 0.6) * (1 - soft) * Math.exp(-since * (28 - shout * 12)) - soft * 0.45 * Math.exp(-since * 9)), shake = calm ? 0 : shout * size * 0.06 * Math.exp(-since * 7), tick = Math.floor(t * 30) + first[i] * 7;
     // A held note pulls its character out along the line, into the room of the next one, and lets go when that is sung.
     // Not if the next one is there already.
     const next = first[i + 1] === i + 1 ? p.times[i + 1] : 0, pull = i === last ? (age > 0.35 ? held * 0.7 : 0) : t < next && next - when > 0.45 ? Math.max(0, Math.min(0.7, (age - 0.25) * 1.1)) : 0, w = wide[i] * s * pop * (tall ? 1 : 1 + pull), h = s * pop * (tall ? 1 + pull : 1) * leave;
-    const x = middle[0] + at[i][0] * s + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] + at[i][1] * s - (tall ? pull * s / 2 : 0), half = wide[i] / 2 * 0.98, u = i + 0.5;
+    const x = middle[0] + Math.sin(tick * 12.9) * shake + at[i][0] * size * grow + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] + Math.sin(tick * 78.2) * shake + at[i][1] * size * grow - (tall ? pull * s / 2 : 0), half = wide[i] / 2 * 0.98, u = i + 0.5;
     data.set([x + size * 0.045, y - size * 0.045 * leave, w, h, (u - half) / MOST, (u + half) / MOST, 0.5, slot], (box + i) * 8);
     data.set([x, y, w, h, (u - half) / MOST, (u + half) / MOST, 1, slot], (box + MOST + i) * 8);
   });

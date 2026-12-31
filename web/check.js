@@ -255,6 +255,9 @@ export async function lyrics() {
   // One sound, one piece: しょ and ティ. っ is a beat of its own.
   tests.joined = seen('しょうじょ', 1) === 2 && seen('しょうじょ', 1.21) === 3 && seen('しょうじょ', 1.31) === 5 && seen('ティー', 1) === 2 && seen('きって', 1) === 1
     && plan([], [], [{ guess: false, chars: as('ァィゥァィゥキョキョ', 1, 10).map((c, i) => [...c, i ? 0 : 1, 1]) }]).every((p, i) => !i || !/^[ァィゥョ]/.test(p.text));
+  // Screamed words are bigger than plain ones and soft ones smaller, and they stay so when the voice changes later.
+  const tallAt = (force, later = force) => { reset(); for (let k = 0; k < 120; k++) show([{ text: '時計', at: 1, times: [1, 1], out: 9 }], 1 + k / 60, 1 / 60, { force: k < 30 ? force : later }, 1.78, true); return data[30 * 8 + 3]; };
+  tests.force = tallAt(0.95) > tallAt(0.6) * 1.05 && tallAt(0.2) < tallAt(0.6) * 0.85 && tallAt(0.95, 0.2) === tallAt(0.95);
   // How many characters are up at second `t`, frame by frame from 0, with someone singing until `quiet`.
   const up = (list, t, quiet = 0) => { reset(); for (let k = 0; k <= t * 60; k++) show(list, k / 60, 1 / 60, { sung: k / 60 < quiet }, 1.78, true); return data.reduce((a, v, i) => a + (i % 8 === 6 && v === 1), 0); };
   const ph = (text, at, out) => ({ text, at, out, times: [...text].map(() => at) }), fastOnes = [ph('いぬ', 1, 1.47), ph('さかな', 1.5, 1.97), ph('とり', 2, 4)], slowOnes = [ph('いぬ', 1, 2.47), ph('さかな', 2.5, 4)];

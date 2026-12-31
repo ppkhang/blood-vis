@@ -1,4 +1,4 @@
-// Lyrics as type. The song was read ahead, so every character is there in its place the moment it is sung, stays while the
+// Lyrics as type. The song was read ahead, so every character or whole word is there in its place the moment it is sung, stays while the
 // phrase is sung, and is cut off when it is over. Drums only nudge it: it has to be readable.
 const SURE = 0.6, LOOSE = 0.25, CELL = 192, MOST = 18, FONT = `900 ${CELL * 0.92}px "Yu Gothic UI", "Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP", sans-serif`;
 export const COUNT = MOST * 2;
@@ -53,6 +53,27 @@ export const log = [];
 let shown = null, look = null, nudge = 0;
 export function reset() { shown = null; }
 
+/**
+ * What appears at once: for each character, the number of the one it comes in with. English comes word by word, a repeated sound
+ * (ランラン) one sound at a time, and a phrase that is a single word all together. Other phrases come character by character.
+ */
+export function together(text) {
+  const c = [...text], first = c.map((_, i) => i), join = (from, n) => { for (let i = from; i < from + n; i++) first[i] = from; };
+  for (const m of text.matchAll(/[\p{Script=Latin}0-9'’]+/gu)) join([...text.slice(0, m.index)].length, [...m[0]].length);
+  let again = false;
+  for (const m of text.matchAll(/([\p{Script=Hiragana}\p{Script=Katakana}ー]{1,4}?)\1+/gu)) {
+    const n = m[1].length, at = [...text.slice(0, m.index)].length;
+    for (let i = 0; i < m[0].length; i += n) join(at + i, n);
+    again ||= m[0] === text && m[0].length > 2;
+  }
+  const parts = [...cutter.segment(text)].map(s => s.segment), rest = parts.slice(1).join('');
+  // The cutter splits 食べた and 忘れない. An ending is one word with it, a particle is not.
+  // shortcut: a list of particles, a real dictionary if it often takes a phrase for a word
+  const word = parts.length === 1 || /^[\p{Script=Katakana}ー]+$/u.test(text) || (/^\p{Script=Han}{1,2}\p{Script=Hiragana}{0,2}$/u.test(parts[0]) && /^\p{Script=Hiragana}{1,3}$/u.test(rest) && !/^(は|が|を|に|で|と|の|も|へ|や|か|よ|ね|から|まで|より|だけ|など|には|では|とは|にも|でも|なら|だ|な|さ)$/.test(rest));
+  if (word && !again && !/\s/.test(text)) join(0, c.length);
+  return first;
+}
+
 /** Where a phrase stands. The same words always get the same place, so a chorus looks like itself. */
 function place(text, aspect, power) {
   const c = [...text], loud = 0.65 + 0.35 * power, narrow = /[\p{Script=Latin}0-9]/u.test(text);
@@ -79,7 +100,7 @@ function place(text, aspect, power) {
     return tall ? [0, -mid] : [mid, 0];
   });
   version++;
-  return { size, middle, tall, wide, at };
+  return { size, middle, tall, wide, at, first: together(text) };
 }
 /**
  * Fills `data` for this moment. `phrases` come from lines.js, `t` is where the song is in seconds or null, `hit` how hard a drum
@@ -93,13 +114,14 @@ export function show(phrases, t, dt, { hit = 0, held = 0, power = 1 }, aspect, c
   // The plan gets better while the song plays, and the same phrase may move a little. It keeps its place.
   if (shown?.text !== p.text || Math.abs(shown.at - p.at) > 0.6) { look = place(p.text, aspect, power); log.push({ word: p.text, late: +(t - p.at).toFixed(3) }); }
   shown = p;
-  const { size, middle, tall, wide, at } = look, last = p.times.length - 1, leave = Math.min(1, (p.out - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07;
+  const { size, middle, tall, wide, at, first } = look, last = p.times.length - 1, leave = Math.min(1, (p.out - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07;
   p.times.forEach((when, i) => {
-    const age = t - when + 0.03;
-    if (age < 0) return;
-    const pop = 1 + (calm ? 0 : 0.3 * Math.exp(-age * 28)), s = size * grow;
+    const since = t - p.times[first[i]] + 0.03, age = t - when + 0.03;
+    if (since < 0) return;
+    const pop = 1 + (calm ? 0 : 0.3 * Math.exp(-since * 28)), s = size * grow;
     // A held note pulls its character out along the line, into the room of the next one, and lets go when that is sung.
-    const next = p.times[i + 1], pull = i === last ? (age > 0.35 ? held * 0.7 : 0) : t < next && next - when > 0.45 ? Math.max(0, Math.min(0.7, (age - 0.25) * 1.1)) : 0, w = wide[i] * s * pop * (tall ? 1 : 1 + pull), h = s * pop * (tall ? 1 + pull : 1) * leave;
+    // Not if the next one is there already.
+    const next = first[i + 1] === i + 1 ? p.times[i + 1] : 0, pull = i === last ? (age > 0.35 ? held * 0.7 : 0) : t < next && next - when > 0.45 ? Math.max(0, Math.min(0.7, (age - 0.25) * 1.1)) : 0, w = wide[i] * s * pop * (tall ? 1 : 1 + pull), h = s * pop * (tall ? 1 + pull : 1) * leave;
     const x = middle[0] + at[i][0] * s + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] + at[i][1] * s - (tall ? pull * s / 2 : 0), half = wide[i] / 2 * 0.98, u = i + 0.5;
     data.set([x + size * 0.045, y - size * 0.045 * leave, w, h, (u - half) / MOST, (u + half) / MOST, 0.5, 0], i * 8);
     data.set([x, y, w, h, (u - half) / MOST, (u + half) / MOST, 1, 0], (MOST + i) * 8);

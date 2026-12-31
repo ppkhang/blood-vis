@@ -250,7 +250,7 @@ const PARTICLE = /([はがをにへともでやてばけ]|から|まで|たり|�
 /** How bad it is to cut between two words, 0 to 9. `a` is all that belongs together before the cut, `last` its last word. */
 function tear(a, b, last) {
   const kana = /^[\p{Script=Hiragana}ー]+$/u, han = /\p{Script=Han}/u;
-  if (joins(b) || (/ん$/.test(a) && /^[だでじね]/.test(b)) || NEEDS.test(b) || (/く$/.test(a) && /^し[たて]/.test(b)) || (/[てで]$/.test(a) && kana.test(b) && AFTER.test(b)) || /^[ーっッんン'’]/.test(b) || /['’]$/.test(a)) return 9;
+  if (joins(b) || /[っッ]$/.test(a) || (/ん$/.test(a) && /^[だでじね]/.test(b)) || NEEDS.test(b) || (/く$/.test(a) && /^し[たて]/.test(b)) || (/[てで]$/.test(a) && kana.test(b) && AFTER.test(b)) || /^[ーっッんン'’]/.test(b) || /['’]$/.test(a)) return 9;
   if (latin(b[0]) || latin(a.at(-1))) return kana.test(b) ? 9 : 1;
   // No particle follows を, so whatever does is a new word: を|の|ん|だ.
   if (last === 'を' && kana.test(b)) return 1;
@@ -303,7 +303,12 @@ function phrases(chars) {
     }
   }
   const out = [];
-  for (let e = n; e > 0; e = best[e].b) out.unshift(chars.slice(at[best[e].b], at[e]));
+  for (let e = n; e > 0; e = best[e].b) {
+    // `fold`: where it may go on two rows, the best place near its middle.
+    const { b } = best[e], p = chars.slice(at[b], at[e]), folds = words.map((_, k) => k).slice(b + 1, e).filter(k => cut[k][0] <= 3), hurts = k => cut[k][0] + Math.abs(at[k] * 2 - at[b] - at[e]) / 2;
+    if (folds.length) { const k = folds.reduce((a, k) => hurts(k) < hurts(a) ? k : a); p.fold = at[k] - at[b]; }
+    out.unshift(p);
+  }
   // The word the singer stays on: one character heard to last much longer than the others, with the next one heard too. At most one a line, none in most.
   // Not before a space, where they may just breathe. shortcut: nobody knows how long the last character lasts, so that one never counts.
   const lasts = chars.slice(1).map((c, i) => (c[1] - chars[i][1]) / chars[i][4]), usual = median([...lasts]);
@@ -317,20 +322,25 @@ function phrases(chars) {
   }
   return out;
 }
-/** What to show, as [{ text, at, times, out }]: when it starts, when each character is sung, and when it goes. `heard` and `eager` are the model's, `lines` come from align(). `big` says which characters are the word the singer stays on, if there is one. */
+/** What to show, as [{ text, at, times, out }]: when it starts, when each character is sung, and when it goes. `heard` and `eager` are the model's, `lines` come from align(). `big` says which characters are the word the singer stays on, if there is one. `fold` is where it may go on two rows, `run` all pieces of its line and `nth` which one this is. */
 export function plan(heard, eager, lines) {
   const parts = c => c.reduce((a, h, i) => { if (!i || h[1] - c[i - 1][1] > 0.8) a.push([]); a.at(-1).push(h); return a; }, []);
   const covered = t => lines.some(({ chars }) => t > chars[0][1] - 1 && t < chars.at(-1)[1] + 1), all = [];
   const add = (part, chorus = false) => {
     const chars = part.flatMap((c, i) => i && (c[3] === 2 || (c[3] === 1 && latin(c[0]) && latin(part[i - 1][0]))) ? [[' ', c[1]], c] : [c]);
-    all.push({ text: chars.map(c => c[0]).join(''), at: chars[0][1], times: chars.map(c => c[1]), chorus, big: part.big && !part.every(c => part.big.has(c)) ? chars.map(c => part.big.has(c)) : null });
+    all.push({ text: chars.map(c => c[0]).join(''), at: chars[0][1], times: chars.map(c => c[1]), chorus, big: part.big && !part.every(c => part.big.has(c)) ? chars.map(c => part.big.has(c)) : null, fold: part.fold ? chars.indexOf(part[part.fold]) : 0 });
   };
   // Real lyrics are shown whole. From the model alone, only the words it was sure of, and sounds it heard over and over.
   // The chorus: two lines or more in a row that all come again. One line alone may just be a common one.
   const key = l => l && l.chars.map(c => plain(c[0])).join(''), many = new Map();
   for (const l of lines) many.set(key(l), (many.get(key(l)) ?? 0) + 1);
   const comes = lines.map(l => many.get(key(l)) > 1);
-  lines.forEach(({ chars }, k) => phrases(chars).forEach(p => add(p, comes[k] && !!(comes[k - 1] || comes[k + 1]))));
+  lines.forEach(({ chars }, k) => {
+    const from = all.length;
+    phrases(chars).forEach(p => add(p, comes[k] && !!(comes[k - 1] || comes[k + 1])));
+    // Each piece knows its line, so that they can cross the page together.
+    all.slice(from).forEach((p, nth, run) => Object.assign(p, { nth, run: run.map(p => p.text) }));
+  });
   const even = (word, at, end) => [...word].map((c, i, a) => [c, at + (end - at) * i / a.length]);
   const chant = p => { const r = repeatIn(p); if (r) for (let i = 0, n = Math.max(1, Math.round(0.6 / ((r.end - r.at) / r.count))); i < r.count; i += n) add(even(r.word.repeat(Math.min(n, r.count - i)).slice(0, 12), r.at + (r.end - r.at) * i / r.count, r.at + (r.end - r.at) * Math.min(1, (i + n) / r.count))); return r; };
   const free = parts(heard).filter(p => !covered(p[0][1]) && !covered(p.at(-1)[1]));

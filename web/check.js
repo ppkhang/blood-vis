@@ -288,6 +288,10 @@ export async function lyrics() {
   });
   const ways = new Set(), flat = new Set(), some3 = ['いぬ', 'さかな', 'とり', 'よるのうみ', 'ほし', 'かぜ', 'つきよ', 'あさまで', 'ゆめ'];
   tests.directions = some3.every((_, k) => run([...some3.slice(k), ...some3.slice(0, k)].slice(0, 4), ways)) && ways.size === 2 && run(['いぬ', 'さかな', 'light', 'とり'], flat) && !flat.has(true);
+  // One line crosses the page in reading order, all down or all across, inside the page even when its end is held. Many lines make many shapes.
+  const stands = (run, nth, held = 0) => { reset(); for (const t of [1.1, 2.9]) show([{ ...ph(run[nth], 1, 3), run, nth, fold: run[nth].length > 4 ? 3 : 0 }], t, 0.3, { held, sung: true }, 1.78, true); const c = []; for (let i = 0; i < data.length; i += 8) if (data[i + 6] === 1) c.push(data.slice(i, i + 4)); const mid = d => c.reduce((a, q) => a + q[d], 0) / c.length; return { x: mid(0), y: mid(1), down: Math.abs(c[0][0] - c[1][0]) < 1e-6, fits: c.every(q => Math.abs(q[0]) + q[2] / 2 < 0.89 && Math.abs(q[1]) + q[3] / 2 < 0.5), shape: c.map(q => Math.round((q[1] - c[0][1]) * 9)).join() }; };
+  const poems = ['よるのうみ ふねが でていく', 'ねこの こえが きこえる', 'あさまで まどを あけた', 'つきよの さかな およぐ', 'とおい まちの あかり', 'ほしが ひとつ おちた', 'かぜの なかで うたう', 'しろい はなが さいた'].map(l => l.split(' ')).map(run => run.map((_, k) => [stands(run, k), stands(run, k, 1)]));
+  tests.places = poems.flat(2).every(s => s.fits) && poems.every(l => l.every(([s]) => s.down === l[0][0].down) && (!l[0][0].down || l[0][0].x > l[2][0].x)) && new Set(poems.flat().map(([s]) => s.down + s.shape)).size > 4;
   // A held last word stays while it is sung, but not for ever, and makes way for the next.
   tests.heldStay = up([ph('いぬ', 1, 2)], 2.5, 3) === 2 && up([ph('いぬ', 1, 2)], 3.3, 3) === 0 && up([ph('いぬ', 1, 2)], 2.1) === 0 && up([ph('いぬ', 1, 2)], 5, 9) === 0 && up([ph('いぬ', 1, 2), ph('さかな', 2.5, 4)], 2.8, 9) === 3;
   reset();

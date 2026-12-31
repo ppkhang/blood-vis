@@ -1,4 +1,5 @@
 // Where the sound comes from. Everything ends up in one analyser that form.js reads.
+import { tags } from './lines.js';
 const $ = id => document.getElementById(id);
 let ctx, source, stream;
 export let analyser = null;
@@ -35,6 +36,9 @@ export function stop() {
   analyser?.disconnect();
   $('stop').hidden = true;
   $('note').textContent = '';
+  worker?.postMessage({ forget: true });
+  song = null;
+  onPlan?.([]);
 }
 
 /** `heard` is false for a mic or the PC's own sound, which would echo if played back. */
@@ -43,13 +47,11 @@ function use(node, heard) {
   node.connect(analyser);
   // stop() unplugs everything the analyser feeds, so it is all plugged back in here.
   analyser.connect(analyser.fine);
-  if (tap) analyser.connect(tap);
-  worker?.postMessage({ forget: true });
   if (heard) analyser.connect(ctx.destination);
   $('stop').hidden = false;
 }
 
-let fileNode, url;
+let fileNode, url, song = null;
 async function playFile(file) {
   await open();
   stop();
@@ -59,7 +61,10 @@ async function playFile(file) {
   audio.hidden = false;
   // An audio element can be wired up only once, so its node is kept.
   use(fileNode ??= ctx.createMediaElementSource(audio), true);
-  await audio.play();
+  song = file;
+  // A short wait, so the first words are known before they are sung.
+  await Promise.race([readAhead(), new Promise(r => setTimeout(r, 10000))]);
+  if (song === file) await audio.play();
 }
 
 async function capture(ask) {
@@ -73,29 +78,56 @@ async function capture(ask) {
   }
   stream.getAudioTracks()[0].onended = stop;
   use(ctx.createMediaStreamSource(stream), false);
+  readAhead();
 }
 
-let tap, worker;
-/** Turns the lyrics ear on or off. `hear` gets what it reads, `say` gets news about it. */
-export async function lyrics(on, hear, say) {
+let worker, onPlan, ready, say = () => {};
+/** Where the song file is right now, in seconds, or null when something else is playing. */
+export const songTime = () => song ? $('audio').currentTime : null;
+/** Turns lyrics on or off. `take` gets the words to show, `tell` gets news about it. */
+export function lyrics(on, take, tell) {
+  onPlan = on ? take : null;
+  say = tell;
+  if (on) { ear(); return readAhead(); }
   worker?.terminate();
-  tap?.disconnect();
-  worker = tap = null;
-  if (!on) return say('');
-  say('Loading the lyrics model...');
-  await open();
-  await ctx.audioWorklet.addModule('tap.js');
-  // Turned down to nothing: it only has to be plugged in to be fed.
-  tap = new AudioWorkletNode(ctx, 'tap');
-  tap.connect(new GainNode(ctx, { gain: 0 })).connect(ctx.destination);
-  if (source) analyser.connect(tap);
-  const { port1, port2 } = new MessageChannel();
-  tap.port.postMessage(port1, [port1]);
-  const mine = worker = new Worker(new URL('./listen.js', import.meta.url), { type: 'module' });
-  worker.onmessage = ({ data }) => { if (mine !== worker) return; if (data.heard) hear(data); else say(data.ready ? 'Lyrics on: Japanese singing only.' : `Lyrics could not start: ${data.error}`, !!data.error); };
-  worker.onerror = e => { if (mine === worker) say(`Lyrics could not start: ${e.message ?? 'the speech model is missing'}`, true); };
-  worker.postMessage({ port: port2, rate: ctx.sampleRate }, [port2]);
+  worker = null;
+  say('');
 }
+function ear() {
+  if (worker) return;
+  const made = worker = new Worker(new URL('./listen.js', import.meta.url), { type: 'module' });
+  made.onmessage = ({ data }) => {
+    if (made !== worker || !song) return;
+    ready?.();
+    if (data.error) return say(`Lyrics stopped: ${data.error}`);
+    onPlan?.(data.plan);
+    if (!data.done) say(`Lyrics: ${Math.round(data.read * 100)}% read${data.sheet ? ', matched with the real lyrics' : ''}`);
+    else say(data.sheet ? 'Lyrics: matched with the real lyrics.' : data.deaf ? 'Lyrics: none found, and the speech model is not installed.' : data.plan.length ? 'Lyrics: none found online, showing what the model heard.' : 'Lyrics: no Japanese singing found.');
+  };
+  made.onerror = e => { if (made === worker) { ready?.(); say(`Lyrics could not start: ${e.message ?? 'the page could not load the reader'}`, true); } };
+  made.postMessage({ warm: true });
+}
+/** Hands the whole file to the lyrics ear, and is done once the first part was read. Only a file can be read ahead, so nothing else gets lyrics. */
+async function readAhead() {
+  if (!onPlan) return;
+  if (!song) return say(source ? 'Lyrics only work with a song file.' : 'Lyrics on: play a song file.');
+  const mine = song;
+  try {
+    say('Lyrics: reading the song...');
+    const bytes = await mine.arrayBuffer(), tag = tags(new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 1 << 20)));
+    // shortcut: the whole song is held in memory, so nothing over 20 minutes. Cut it into parts if long mixes need lyrics.
+    if ($('audio').duration > 1200) return say('Lyrics: this file is over 20 minutes, too long to read.');
+    // Decoding into a 16 kHz context also brings it down to the rate the model wants.
+    const all = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(bytes), x = all.getChannelData(0).slice();
+    if (all.numberOfChannels > 1) all.getChannelData(1).forEach((v, i) => { x[i] = (x[i] + v) / 2; });
+    if (mine !== song || !onPlan) return;
+    ear();
+    const first = new Promise(r => { ready = r; });
+    worker.postMessage({ song: x, name: mine.name, tag, at: $('audio').currentTime }, [x.buffer]);
+    await first;
+  } catch (e) { if (mine === song) say(`Lyrics could not read this file: ${e.message}`); }
+}
+$('audio').addEventListener('timeupdate', () => { if (song) worker?.postMessage({ at: $('audio').currentTime }); });
 const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
 
 /** A made-up song whose drums check.js knows exactly: quiet, verse, build, loud. */
@@ -247,6 +279,7 @@ async function demo() {
   loop.buffer = song;
   loop.loop = true;
   use(loop, true);
+  readAhead();
   loop.start();
 }
 

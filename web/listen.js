@@ -1,8 +1,9 @@
-// The lyrics ear, in its own thread: rereads the last few seconds of the song over and over with
-// ReazonSpeech k2-v2 and sends back every character, when it was sung and how sure the model is.
+// The lyrics ear, in its own thread: reads a whole song file ahead of the music with ReazonSpeech k2-v2, looks the lyrics up
+// on lrclib.net, and sends back which word to show when, better and better as it gets further.
 import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
+import { titles, linesOf, align, plan } from './lines.js';
 
-const RATE = 16000, WINDOW = 8, EVERY = 0.8, PAD = 0.5, SHOUT = 4;
+const RATE = 16000, WINDOW = 8, EDGE = 0.5, PAD = 0.5, MATCH = 0.3;
 ort.env.wasm.wasmPaths = { wasm: new URL('./models/lib/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href };
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, Math.max(1, navigator.hardwareConcurrency >> 1)) : 1;
 ort.env.logLevel = 'error';
@@ -68,43 +69,75 @@ async function read(x, eager = 0) {
   return out;
 }
 
-// The last seconds of sound at the page's own rate, and how much has ever come in.
-let ring, rate, got = 0, era = 0, loud = 0;
-function hear({ data }) {
-  let top = 0;
-  for (let i = 0; i < data.length; i++) { ring[(got + i) % ring.length] = data[i]; top = Math.max(top, Math.abs(data[i])); }
-  got += data.length;
-  loud = Math.max(top, loud * 0.995);
-}
-/** Down to 16 kHz, with everything the lower rate cannot hold filtered out first. */
-function lower(x) {
-  const ratio = rate / RATE, out = new Float32Array(Math.floor(x.length / ratio)), half = Math.ceil(12 * ratio), cut = 0.95 / ratio;
-  for (let i = 0; i < out.length; i++) {
-    const c = i * ratio;
-    let v = 0;
-    for (let j = Math.max(0, Math.ceil(c - half)); j <= Math.min(x.length - 1, c + half); j++) { const d = j - c, a = Math.PI * d * cut; v += x[j] * (a ? Math.sin(a) / a : 1) * (0.5 + 0.5 * Math.cos(Math.PI * d / half)) * cut; }
-    out[i] = v;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+/** Everything that might be this song. Only guessed titles are sent, one after another, as the service asks. */
+async function lookUp(name, tag) {
+  const found = new Map();
+  for (const q of titles(name, tag)) {
+    try {
+      const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, { headers: { 'Lrclib-Client': 'music-visualizer' }, signal: AbortSignal.timeout(15000) });
+      if (res.status === 429 || res.status === 503) break;
+      if (res.ok) for (const r of await res.json()) if (!r.instrumental && (r.syncedLyrics || r.plainLyrics)) found.set(r.id, { id: r.id, long: r.duration, lines: linesOf(r) });
+    } catch { break; } // offline: the model alone will do
+    await wait(300);
   }
-  return out;
+  // The same lyrics are often there many times over.
+  return [...new Map([...found.values()].map(s => [s.lines.map(l => l.text).join('') + (s.lines[0]?.at != null), s])).values()];
 }
-async function listen() {
-  for (let next = 0; ; ) {
-    await new Promise(r => setTimeout(r, Math.max(10, next - performance.now())));
-    const mine = era, n = Math.min(got, WINDOW * rate);
+
+let era = 0, at = 0, ears;
+/** Reads one song. `song` is mono at 16 kHz. Starts where the music is, and does what was skipped last. */
+async function follow({ song, name, tag }) {
+  const mine = ++era, long = song.length / RATE, todo = [], heard = [], eager = [];
+  let sheets = [], best = null, deaf = null;
+  for (let t = 0; t < long - 1; t += WINDOW - 2 * EDGE) todo.push(t);
+  const total = todo.length;
+  const tell = done => {
+    if (mine !== era) return;
+    const by = (a, b) => a[1] - b[1];
+    heard.sort(by); eager.sort(by);
+    if (deaf) {
+      // No model: a sheet with times for a recording of the same length has to be taken at its word.
+      const s = sheets.filter(x => x.lines[0]?.at != null && Math.abs(x.long - long) < 2).sort((a, b) => Math.abs(a.long - long) - Math.abs(b.long - long))[0];
+      best = s && { score: 1, lines: s.lines.map(({ at, text }) => ({ guess: true, chars: [...text].map((c, i) => [c, at + i * 0.17, 1]) })) };
+    } else {
+      best = null;
+      // Songs half in English match badly, as the model only knows Japanese. A sheet timed for this very recording needs less proof.
+      const need = f => f.shift !== null && Math.abs(f.shift) < 2 && Math.abs(f.s.long - long) < 3 ? MATCH * 0.4 : MATCH;
+      const fits = sheets.map(s => ({ s, ...align(s.lines, heard, done) })).filter(f => f.score >= need(f)).sort((a, b) => b.score / need(b) - a.score / need(a));
+      if (fits.length) {
+        best = fits[0];
+        // Enough heard to tell: the rest need not be compared again.
+        if (heard.length > 40) sheets = fits.filter(f => f.score > best.score * 0.8).slice(0, 4).map(f => f.s);
+      }
+    }
+    postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, sheet: !!best, score: best?.score ?? 0, tried: sheets.length, deaf });
+  };
+  const looked = lookUp(name, tag).then(s => { sheets = s; });
+  try { await (ears ??= load()); } catch (e) { ears = null; deaf = e.message; todo.length = 0; }
+  while (todo.length && mine === era) {
+    const i = Math.max(0, todo.findIndex(t => t + WINDOW > at)), [t] = todo.splice(i, 1), x = song.slice(t * RATE, (t + WINDOW) * RATE), began = performance.now();
+    const loud = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
     // Under about -50 dB there is nothing to read, and turning it up would only invent words.
-    if (n < 1.5 * rate || loud < 0.003) { next = performance.now() + 200; continue; }
-    next = performance.now() + EVERY * 1000;
-    const x = new Float32Array(n), end = got;
-    for (let i = 0; i < n; i++) x[i] = ring[(end - n + i) % ring.length] / loud * 0.9;
-    const began = performance.now(), from = (end - n) / rate, song = lower(x), heard = await read(song);
-    // Loud, fast repeating makes the model go quiet. When it hears next to nothing, it gets only the last seconds and a push to guess.
-    const near = song.slice(-SHOUT * RATE), start = (song.length - near.length) / RATE, eager = heard.filter(h => h[1] > song.length / RATE - 3).length < 4 ? await read(near, 2) : [];
-    // `ago`: how long before right now the window ended.
-    if (mine === era) postMessage({ heard: heard.map(([c, t, p]) => [c, t + from, p]), eager: eager.map(([c, t, p]) => [c, t + from + start, p]), from, to: end / rate, ago: (got - end) / rate, ms: performance.now() - began });
+    if (loud > 0.003) {
+      for (let k = 0; k < x.length; k++) x[k] *= 0.9 / loud;
+      // Neighbouring windows overlap, and each keeps only its middle: words at the very edge are cut in half.
+      const keep = c => c.map(([a, s, p]) => [a, s + t, p]).filter(([, s]) => (s >= t + EDGE || !t) && (s < t + WINDOW - EDGE || t + WINDOW >= long)), got = keep(await read(x));
+      heard.push(...got);
+      // Loud, fast repeating makes the model go quiet. When it hears next to nothing, it gets a push to guess.
+      if (got.length < 10) eager.push(...keep(await read(x, 2)));
+    }
+    if (todo.length) tell(false);
+    // Well ahead: leave the processor to the picture.
+    if (t > at + 30) await wait((performance.now() - began) * 0.5);
   }
+  await looked;
+  tell(true);
 }
-onmessage = async ({ data }) => {
-  if (data.port) { rate = data.rate; ring = new Float32Array(WINDOW * rate); data.port.onmessage = hear; try { await load(); postMessage({ ready: true }); await listen(); } catch (e) { postMessage({ error: e.message }); } }
-  // A new song: forget the old one.
-  if (data.forget) { got = 0; loud = 0; era++; }
+onmessage = ({ data }) => {
+  if (data.at !== undefined) at = data.at;
+  if (data.song) follow(data).catch(e => postMessage({ error: e.message }));
+  if (data.forget) era++;
+  // Loading takes a few seconds, so it starts before there is a song.
+  if (data.warm) (ears ??= load()).catch(() => { ears = null; });
 };

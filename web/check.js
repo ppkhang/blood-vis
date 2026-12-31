@@ -86,7 +86,7 @@ export async function forms() {
 export async function film(names, each = 14, from = 4, sung = []) {
   // 'dense': the squashed rock mix.
   // No names: the song with a build-up and a drop.
-  const words = await import('./words.js'), { step, takeOver, clock } = await import('./form.js'), canvas = document.getElementById('c'), song = names === 'chorus' ? await chorusSong(7) : names === 'groove' ? (await grooveSong()).song : names === 'force' ? await forceSong() : names === 'dense' ? (await denseSong(1, each)).song : names === 'sung' ? (await sungSong()).song : names ? await tracks(names, each) : await demoSong();
+  const { step, takeOver, singAlong } = await import('./form.js'), canvas = document.getElementById('c'), song = names === 'chorus' ? await chorusSong(7) : names === 'groove' ? (await grooveSong()).song : names === 'force' ? await forceSong() : names === 'dense' ? (await denseSong(1, each)).song : names === 'sung' ? (await sungSong()).song : names ? await tracks(names, each) : await demoSong();
   const off = new OfflineAudioContext(song.numberOfChannels, song.length, 44100), src = off.createBufferSource(), an = newAnalyser(off), dt = 1 / 60;
   const sheet = document.createElement('canvas'), g = sheet.getContext('2d'), end = song.duration - 0.1, gl = canvas.getContext('webgl2'), ms = [], seen = [], change = [], turns = [], edge = new Float32Array(576).fill(-1), way = new Int8Array(576), small = new OffscreenCanvas(32, 18).getContext('2d', { willReadFrequently: true }), half = new OffscreenCanvas(256, 144).getContext('2d'), forms = [];
   // Averaged down in two steps, or fine lines count as change.
@@ -98,12 +98,13 @@ export async function film(names, each = 14, from = 4, sung = []) {
   src.connect(an).connect(off.destination);
   src.start();
   takeOver(true);
-  let shot = 0;
+  let shot = 0, spot = 0;
+  if (sung.length) singAlong(sung, () => spot);
   const next = i => {
     if (i * dt > end) return;
     off.suspend(i * dt).then(() => {
       const t = performance.now();
-      for (const [at, known, word, until] of sung) { if (until) { if (i * dt >= known && i * dt < until && i % 48 === 0) words.hear({ heard: [...word.repeat(4)].map((c, j) => [c, 1e6 + i + j / 100, 0.7]), from: 0, to: 1e6 + i + 0.2, ago: 0 }, clock()); continue; } if (Math.abs(i * dt - at) < dt / 2) words.hear({ heard: [['あ', 1e6 + i, 0.4]], from: 0, to: 1e6 + i, ago: 0 }, clock()); if (Math.abs(i * dt - known) < dt / 2) words.say(word, clock() - known + at, clock()); }
+      spot = i * dt;
       step(dt, an);
       // Reading a pixel back waits for the graphics card, so the time covers all the work.
       if (i % 20 === 0) { gl.finish(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }
@@ -205,16 +206,30 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
   })));
 }
 
-/** Only whole, sure words may be shown, and a word has to break into few enough strokes that still look like it. */
+/** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, strokes, repeatIn, upright } = await import('./words.js'), as = (t, sure = 0.9) => [...t].map((c, i) => [c, 1 + i * 0.2, sure]);
+  const { wordsIn, repeatIn } = await import('./words.js'), { titles, tags, linesOf, align, plan } = await import('./lines.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
   Object.assign(tests, { repeat: again('アイアイアイ') === 'アイ', turned: again('ょいちょいちょいちょい') === 'チョイ', kanji: again('痛い痛い痛い') === '痛い', twice: !again('アイアイ'), held: !again('あああ'), plain: !again('少女が笑う'), tooUnsure: !repeatIn(as('アイアイアイ', 0.1)) });
-  const parts = strokes('少女'), down = upright(parts, '少女');
-  tests.upright = down.length === parts.length && down.every(([x, y]) => Math.abs(x) <= 0.5 && Math.abs(y) <= 1);
-  tests.strokes = parts.length > 10 && parts.length < 160 && parts.every(([x, y, w, h]) => w > 0 && h > 0 && Math.abs(x) <= 1 && Math.abs(y) <= 0.5);
+  tests.title = titles('【歌手】青い時計 歌いました - 歌手.mp3', { artist: '歌手' })[0] === '青い時計' && titles('A『青い時計』Music Video - A.mp3')[0] === '青い時計';
+  const id3 = new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 14, 84, 73, 84, 50, 0, 0, 0, 4, 0, 0, 0, 65, 66, 67]);
+  tests.tags = tags(id3).title === 'ABC';
+  // The recording starts 7 s later than the lyrics say, one letter was misheard, and the model missed the third line.
+  const sheet = linesOf({ syncedLyrics: '[00:01.00]作詞：誰か\n[00:10.00]青い時計が止まる\n[00:14.00]静かな駅で待つ\n[00:18.00]窓の外は雨\n[00:22.00]朝が来るまで歩く' });
+  const heard = [...as('青い時形が止まる', 0.9, 17), ...as('静かな駅で待つ', 0.9, 21), ...as('朝が来るまで歩く', 0.9, 29)], got = align(sheet, heard, false), other = align(linesOf({ plainLyrics: '白い猫は屋根の上\n遠くの海を見ている\n風がやんだら帰ろう' }), heard, true);
+  tests.credits = sheet.length === 4;
+  tests.matched = got.score > 0.8 && got.lines.length === 4 && got.lines[0].chars[3][0] === '計';
+  tests.moved = Math.abs(got.lines[0].chars[0][1] - 17) < 0.01 && Math.abs(got.lines[2].chars[0][1] - 25) < 0.5;
+  // Half in English: the model hears nonsense there, so those lines go by the times of the lines around them.
+  const mixed = linesOf({ syncedLyrics: '[00:10.00]青い時計が止まる\n[00:14.00]I don\'t remember yesterday\n[00:18.00]静かな駅で待つ now\n[00:22.00]朝が来るまで歩く' });
+  const part = align(mixed, [...as('青い時計が止まる', 0.9, 10.3), ...as('あどんりめば', 0.5, 14.5), ...as('静かな駅で待つ', 0.9, 18.3), ...as('朝が来るまで歩く', 0.9, 22.3)], false), both = plan([], [], part.lines);
+  tests.english = both.some(p => p.text.startsWith("I don't")) && Math.abs(both.find(p => p.text.startsWith('I')).at - 14.3) < 0.3 && !both.some(p => /^t|\s$|don$/.test(p.text));
+  tests.version = titles('【MV】Some Song Acoustic Ver. _ Singer.mp3').includes('Some Song');
+  tests.otherSong = other.score < 0.1;
+  const all = plan(heard, [], got.lines);
+  tests.phrases = all.map(p => p.text).join('') === sheet.map(l => l.text).join('') && all.every((p, i) => [...p.text].length <= 18 && p.times.length === [...p.text].length && p.out > p.at && (!i || p.at >= all[i - 1].out));
   return tests;
 }
 

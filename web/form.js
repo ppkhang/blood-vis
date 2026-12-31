@@ -1,5 +1,5 @@
 // The song picks the form (Blood), the beat cuts between layouts (here).
-import { analyser, lyrics } from './sound.js';
+import { analyser, lyrics, songTime } from './sound.js';
 import * as words from './words.js';
 import { newBand, listen, seat, move } from './band.js';
 import { newMemory, remember, recall } from './memory.js';
@@ -110,28 +110,20 @@ const solid = program(`
     // Strips that were just hit light up.
     o = vec4(max(l + (fract(tag) - .5) * .12, hot * .6), 1. - smoothstep(.6, 1.4, min(e.x, e.y)), fract(length(at) * .28 + tag * .013), 1);
   }`);
-// The strokes of the lyrics, one box each. Red says which side of the box: front, side, top.
-const stroke = program(`
-  layout(location = 0) in vec4 at; layout(location = 1) in vec4 size; uniform vec2 lean; uniform float roll, wide; flat out float side;
+// The lyrics, one box a character. Red is 1 for the front and 0.5 for the shadow.
+const glyph = program(`
+  layout(location = 0) in vec4 at; layout(location = 1) in vec4 cell; uniform float roll, wide; out vec2 uv; flat out float side;
   void main() {
-    int f = gl_VertexID / 6, k = gl_VertexID % 6;
-    vec3 p = vec3(vec2(k == 1 || k == 4 || k == 5, k == 2 || k == 3 || k == 5) * 2. - 1., f % 2 == 0 ? 1. : -1.);
-    if (f / 2 == 1) p = p.zxy; if (f / 2 == 2) p = p.yzx;
-    side = f / 2 == 0 ? 1. : f / 2 == 1 ? .5 : .3;
-    p *= size.xyz * .5;
-    p.xy = mat2(cos(at.w), sin(at.w), -sin(at.w), cos(at.w)) * p.xy;
-    p += at.xyz;
-    p.xz = mat2(cos(lean.x), sin(lean.x), -sin(lean.x), cos(lean.x)) * p.xz;
-    p.yz = mat2(cos(lean.y), sin(lean.y), -sin(lean.y), cos(lean.y)) * p.yz;
-    p.xy = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * p.xy;
-    float w = max(.1, 1. - p.z * .5);
-    gl_Position = vec4(p.x * 2. / wide, p.y * 2., -p.z * .2 * w, w);
-  }`, `flat in float side; out vec4 o; void main() { o = vec4(side, 0, 0, 1); }`);
+    vec2 k = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * (at.xy + (k - .5) * at.zw);
+    uv = vec2(mix(cell.x, cell.y, k.x), 1. - k.y);
+    side = cell.z;
+    gl_Position = vec4(p.x * 2. / wide, p.y * 2., 0, 1);
+  }`, `in vec2 uv; flat in float side; uniform sampler2D sheet; out vec4 o; void main() { if (texture(sheet, uv).a < .5) discard; o = vec4(side, 0, 0, 1); }`);
 const FULLSCREEN = `out vec2 uv; void main() { uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(uv * 2. - 1., 0, 1); }`;
 const page = program(FULLSCREEN, `
   in vec2 uv; out vec4 o;
   uniform sampler2D form, before; uniform vec2 res; uniform vec3 ink[4]; uniform vec4 box[${MAX}], look[${MAX}]; uniform float kind[${MAX}], shift[${MAX}];
-  uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform sampler2D words; uniform ivec3 wordInk; uniform float wordOn, wordClear, grain, frame; uniform vec2 echo;
+  uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform sampler2D words; uniform ivec3 wordInk; uniform float wordOn, grain, frame; uniform vec2 echo;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   vec4 get(vec2 q) { return textureLod(form, vec2(q.x * res.y / res.x, q.y) + .5, 0.); }
   vec3 tones(vec4 f, int k) {
@@ -214,9 +206,9 @@ const page = program(FULLSCREEN, `
       vec2 p = from - box[0].xy;
       if (get(p).a < .5) c = mix(c, ink[1], get(p * .78).a > .5 ? .32 * echo.x : get(p * .6).a > .5 ? .16 * echo.y : 0.);
     }
-    // Lyrics stand in front of everything, but the same glitches tear them, except while they should be read. A thick edge keeps them readable on anything.
+    // Lyrics stand in front of everything, and glitches leave them alone. A thick edge keeps them readable on anything.
     if (wordOn > .5) {
-      vec2 z = wordClear > .5 ? whole : q, at = vec2(z.x * res.y / res.x, z.y) + .5; vec4 w = textureLod(words, at, 0.); float edge = 0.;
+      vec2 at = vec2(whole.x * res.y / res.x, whole.y) + .5; vec4 w = textureLod(words, at, 0.); float edge = 0.;
       for (int i = 0; i < 8; i++) edge = max(edge, textureLod(words, at + vec2(cos(float(i) * .785) * res.y / res.x, sin(float(i) * .785)) * .011, 0.).a);
       if (w.a > .5) c = ink[w.r > .75 ? wordInk.x : wordInk.y]; else if (edge > .5) c = ink[wordInk.z];
     }
@@ -271,7 +263,7 @@ function camera(eye, roll, zoom) {
   return [x[0] * a, y[0] * f, z[0] * p, -z[0], x[1] * a, y[1] * f, z[1] * p, -z[1], x[2] * a, y[2] * f, z[2] * p, -z[2], t[0] * a, t[1] * f, t[2] * p + q, -t[2]];
 }
 
-let blood, state, spec, fine, side2, formAt, asksAt, buffer, strokeBuffer;
+let blood, state, spec, fine, side2, formAt, asksAt, buffer, typeBuffer, sheetTex, sheetAt = -1, phrases = [], songClock = songTime;
 let now = 0, cutAt = -9, inksAt = -9, dropAt = -9, tier = 0, inks = INKS[0][0], boxes = [], letterAt = -1;
 let burst = 0, turnTo = 0, frozenTill = -9, splitTill = -9, kickAt = -9, seed = 0, hushed = 0, cam, eye, yaw = 0.5, high = 0.4, dist = 4, roll = 0, variant = 1, flip = 0, beats = 0;
 // The body on show, how much of each there is, and when it last changed. `plan` is the layout.
@@ -419,7 +411,7 @@ function lettering(s) {
   if (s[BPM]) for (let i = 0; i < 16; i++) { const x = W - (16 - i) * 11 * u - 22 * u; if (i < beats % 16 || (beats && beats % 16 === 0)) line(x, 42 * u, 7 * u, 12 * u); else line(x, 52 * u, 7 * u, 2 * u); }
 }
 
-let last = 0, side = 0, readable = false, pace = 16, slowFor = 0, drawing = null, drawnAt = 0;
+let last = 0, side = 0, pace = 16, slowFor = 0, drawing = null, drawnAt = 0;
 /** Whether the graphics chip is done with the last frame. A fast screen asks for frames quicker than a slow chip draws them, and every one waiting in line makes the picture later. */
 export function ready() {
   // Never wait for ever: a chip that was reset does not answer.
@@ -448,6 +440,8 @@ let stepped = false;
 /** Lets check.js drive the page frame by frame instead of the clock. */
 export const takeOver = on => { stepped = on; };
 export const clock = () => now;
+/** For check.js: shows these phrases by this clock. */
+export const singAlong = (p, at) => { phrases = p; songClock = at ?? songTime; };
 /** Listens to `ear` and draws the next frame, `dt` seconds on. */
 export function step(dt, ear) {
   const still = calm.checked;
@@ -576,7 +570,7 @@ export function step(dt, ear) {
     // In a passage heard before, the pages turn where they did then, on the nearest hit.
     const due = ago && scenes.find(x => x.tier === tier && x.at + ago > cutAt + 0.5 && x.at + ago <= now + 0.07), landed = due && (s[KICK] || s[SNARE] || s[BEAT] || now - ago - due.at > 0.1);
     const turns = ago ? landed || s[SCENE] || late : s[PHRASE] || s[SCENE] || (!soft && since > 3 && (bars || big)) || (!led && (bars || (soft && s[CHORD] && since > 5))) || late;
-    if (since > 1.5 * slow && !readable && turns) {
+    if (since > 1.5 * slow && turns) {
       cutBeat = beats;
       pageNo++;
       if (!due && (pageNo >= rule.pages || (s[PHRASE] && rested > 6))) { reshape(s, true); if (loud) { frozenTill = now + 0.1; seed++; } }
@@ -584,15 +578,7 @@ export function step(dt, ear) {
       if (s[SCENE] === 3 || due?.bare) { boxes.length = 1; scenes.at(-1).bare = true; }
     }
   }
-  // Outside the chain above, so a word can land on any hit, drops included.
-  const word = words.move(dt, now, { kick: s[KICK] || s[DROP], snare: s[SNARE], note: s[NOTE], beat: s[BEAT], lead: s[LEAD], power: Math.min(1, rule.loud / 4) }, W / H, still);
-  readable = word.readable;
-  if (word.slam) {
-    kickAt = now; push(1.5); frozenTill = -9;
-    glitches.forEach(x => { x.till = Math.min(x.till, now + 0.08); });
-    if (!still && tier > 1) splitTill = now + 0.09;
-  }
-  else if (word.thud) { kickAt = now; push(1); }
+  const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, power: Math.min(1, rule.loud / 4) }, W / H, still);
   for (const [n, slot] of [['KICK', KICK], ['SNARE', SNARE], ['HAT', HAT], ['RIFF', RIFF], ['NOTE', NOTE], ['CHORD', CHORD], ['BEAT', BEAT], ['GAP', GAP], ['DROP', DROP]]) if (s[slot]) lamps[n] = now;
   if (build > 0.6) lamps.BUILD = now;
   if (s[RIFF]) push(0.5);
@@ -652,22 +638,20 @@ export function step(dt, ear) {
   gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
 
   if (word.on) {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, smooth);
-    gl.enable(gl.DEPTH_TEST);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(stroke.p);
-    gl.bindBuffer(gl.ARRAY_BUFFER, strokeBuffer);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, wordTo);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(glyph.p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, sheetTex);
+    if (sheetAt !== words.version) { sheetAt = words.version; gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, words.sheet); }
+    gl.uniform1i(glyph.u('sheet'), 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, typeBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, words.data);
     for (const i of [0, 1]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16); gl.vertexAttribDivisor(i, 1); }
-    gl.uniform2f(stroke.u('lean'), word.yaw, word.pitch);
-    gl.uniform1f(stroke.u('roll'), snap * snapRoll * 0.5);
-    gl.uniform1f(stroke.u('wide'), W / H);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, word.count);
+    gl.uniform1f(glyph.u('roll'), snap * snapRoll * 0.5);
+    gl.uniform1f(glyph.u('wide'), W / H);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, words.COUNT);
     for (const i of [0, 1]) { gl.vertexAttribDivisor(i, 0); gl.disableVertexAttribArray(i); }
-    gl.disable(gl.DEPTH_TEST);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, smooth);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, wordTo);
-    gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
   }
   canvas.dataset.word = word.word;
 
@@ -679,9 +663,6 @@ export function step(dt, ear) {
   bind(1, pages[side ^ 1], page, 'before');
   bind(2, wordTex, page, 'words');
   gl.uniform1f(page.u('wordOn'), word.on ? 1 : 0);
-  // Torn as it lands, then whole for long enough to read.
-  const clear = readable && word.age > 0.09;
-  gl.uniform1f(page.u('wordClear'), clear ? 1 : 0);
   // Front: whichever ink stands out most from the ground. Edge: the ground itself.
   const light = i => inks[i * 3] * 0.3 + inks[i * 3 + 1] * 0.6 + inks[i * 3 + 2] * 0.1, by = [1, 2, 3].sort((a, b) => Math.abs(light(b) - light(0)) - Math.abs(light(a) - light(0)));
   gl.uniform3i(page.u('wordInk'), by[0], by[1], 0);
@@ -705,8 +686,8 @@ export function step(dt, ear) {
   gl.uniform1f(page.u('tick'), Math.floor(now * 14) % 997);
   gl.uniform1f(page.u('seed'), seed % 97);
   gl.uniform1f(page.u('force'), rule.force * duck * (0.6 + heavy * 0.8));
-  gl.uniform2fv(page.u('glitch'), glitches.flatMap(x => [now < x.till && !(clear && x.mode === 10) ? x.mode : 0, x.seed]));
-  gl.uniform1f(page.u('frozen'), now < frozenTill && !clear ? 0.45 : 0);
+  gl.uniform2fv(page.u('glitch'), glitches.flatMap(x => [now < x.till && !(word.on && x.mode === 10) ? x.mode : 0, x.seed]));
+  gl.uniform1f(page.u('frozen'), now < frozenTill && !word.on ? 0.45 : 0);
   gl.uniform1f(page.u('melt'), build > 0.6 ? Math.floor(build * 8) / 8 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -745,13 +726,14 @@ try {
   buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, FLOATS * 4, gl.STREAM_DRAW);
-  strokeBuffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, strokeBuffer);
+  sheetTex = texture(words.sheet.width, words.sheet.height);
+  typeBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, typeBuffer);
   gl.bufferData(gl.ARRAY_BUFFER, words.data.byteLength, gl.STREAM_DRAW);
   $('words').onchange = e => {
     words.reset();
     const say = (m, failed) => { $('note').textContent = m; if (failed) e.target.checked = false; };
-    lyrics(e.target.checked, got => words.hear(got, now), say).catch(x => say(`Lyrics could not start: ${x.message}`, true));
+    lyrics(e.target.checked, got => { phrases = got; }, say);
   };
   new Float32Array(blood.memory.buffer, state, STATE)[FORM] = 1;
   resize();

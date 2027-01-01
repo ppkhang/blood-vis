@@ -388,3 +388,4 @@ Song files only, before the song starts. The singer and the drums are heard alon
 - The full precision model that can be downloaded gives the same 19 kicks and 2 snares as the smaller one used here, on 20 s of Larping.
 - `split()`: every hit arrives once at 30 and 144 frames a second, none after a jump, and leftovers do not count as a singer.
 - `film('chorus')`, which does not use the split, flashed 4.5 to 7.5 times in its worst second over six runs. The 4 noted before was a lucky run.
+- No singer: two made-up songs give a voice 0.2 and 0 % of the time and no new lines. A real instrumental was not tried. Nobody checked whether some of the kicks that are gone on Larping were real.

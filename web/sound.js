@@ -103,7 +103,8 @@ async function playFile(file) {
   if (song !== file) return;
   setDrive(x ? driveOf(x) : 1);
   const end = splitting = new AbortController(), note = $('note');
-  if (!audio.paused) end.abort();
+  // Long files are not even decoded for this: an hour would take gigabytes.
+  if (!audio.paused || audio.duration > 600) end.abort();
   // What the lyrics had to say comes back when this is done.
   let said = '';
   const ours = () => note.textContent.startsWith('Splitting'), tell = text => { if (song !== file || end.signal.aborted) return; if (!ours()) said = note.textContent; note.textContent = text; };

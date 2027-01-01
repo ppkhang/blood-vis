@@ -1,5 +1,4 @@
-// How mild a whole song is, 0 to 1, from its sound at 16 kHz. Two things set gentle songs apart from produced ones,
-// however loud they were made: few deep drum hits, and notes with gaps between them instead of a wall of sound.
+// How hard a whole song drives, from its sound at 16 kHz and however loud it was made.
 const RATE = 16000, N = 1024, part = v => Math.max(0, Math.min(1, v));
 const COS = Float64Array.from({ length: N / 2 }, (_, i) => Math.cos(2 * Math.PI * i / N)), SIN = COS.map((_, i) => -Math.sin(2 * Math.PI * i / N));
 
@@ -48,14 +47,14 @@ function filled(x) {
   return got.sort((a, b) => a - b)[got.length >> 1] ?? 0;
 }
 
-// shortcut: set on 23 real songs, of which two came out mild (1.0 and 0.6, the next 0.4). Set it again when a song lands on the wrong side.
-export const mildness = (x, { thumps } = shape(x)) => 0.55 * part((-7.5 - filled(x)) / 2.5) + 0.45 * part((2.6 - thumps) / 1.4);
 /**
- * 'mild', 'lively' or 'hard'. Lively ones have steady drums but room to breathe: they were not pressed flat, and there is no wall of cymbals and overdrive on top.
- * shortcut: the limits for lively are set between songs too, 7.7 dB and -14.3 for the one it was made for, 7.3 and -13.1 for the nearest hard one.
+ * How hard a whole song drives, 0 to 1: the plain average of four things, each over the range that recorded music covers, so no single one
+ * decides and no limit sits next to one song. `press`: pressed flat, never letting go. `air`: cymbals, hiss and overdrive on top.
+ * `wall`: no gaps between the notes. `hits`: deep drum hits.
+ * shortcut: those ranges come from 23 songs, mostly Japanese rock and pop. Widen them if other music piles up at one end.
  */
-export function mood(x) {
+export function traits(x) {
   const s = shape(x);
-  return mildness(x, s) > 0.5 ? 'mild' : s.swing > 6.5 && s.air < -13.7 ? 'lively' : 'hard';
+  return { press: part((9 - s.swing) / 5), air: part((s.air + 17) / 8), wall: part((filled(x) + 10.5) / 4.5), hits: part((s.thumps - 1) / 2.5) };
 }
-export const traits = shape;
+export const driveOf = x => Object.values(traits(x)).reduce((a, b) => a + b) / 4;

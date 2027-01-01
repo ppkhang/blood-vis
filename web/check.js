@@ -670,11 +670,12 @@ export async function heart(wasm = 'vis.wasm', song = null, each = 6, names = HE
   return Object.fromEntries(out.map((o, i) => [names[i], 'step ' + o.steps.join('>') + '  ' + Object.entries(o.sum).map(([k, v]) => k + ' ' + (v / o.n).toFixed(2)).join('  ')]));
 }
 
-/** Whether mildness tells a plucked song with no drums from a dense rock mix, at any volume. */
-export async function mildSongs() {
-  const { mildness, mood } = await import('./mild.js'), N = 16000 * 20, plucked = new Float32Array(N), loud = (await denseSong(1, 20)).song, off = new OfflineAudioContext(1, N, 16000), src = new AudioBufferSourceNode(off, { buffer: loud });
+/** How hard made-up songs drive: plucked, then the soft and hard test tracks, then dense rock. Each has to be above the one before, and the volume must not matter. */
+export async function drives() {
+  const { driveOf } = await import('./mild.js'), N = 16000 * 20, plucked = new Float32Array(N);
   for (let i = 0; i < N; i++) { const t = i / 16000, n = Math.floor(t * 3), f = [220, 262, 330, 392][n % 4]; for (let k = 1; k < 6; k++) plucked[i] += Math.sin(2 * Math.PI * f * k * t) * Math.exp(-(t * 3 - n) * 1.5) * 0.15 / k; }
-  src.connect(off.destination); src.start();
-  const rock = (await off.startRendering()).getChannelData(0), quiet = a => a.map(v => v * 0.2);
-  return { plucked: mildness(plucked), rock: mildness(rock), ok: [plucked, quiet(plucked)].every(s => mood(s) === 'mild') && [rock, quiet(rock)].every(s => mood(s) === 'hard') };
+  const mono = async b => { const off = new OfflineAudioContext(1, Math.floor(b.duration * 16000), 16000), src = new AudioBufferSourceNode(off, { buffer: b }); src.connect(off.destination); src.start(); return (await off.startRendering()).getChannelData(0); };
+  const all = { plucked, machine: await mono(await tracks(['machine'], 20)), blade: await mono(await tracks(['blade'], 20)), rock: await mono((await denseSong(1, 20)).song) };
+  const at = Object.fromEntries(Object.entries(all).map(([k, x]) => [k, [driveOf(x), driveOf(x.map(v => v * 0.2))]]));
+  return { ...at, ok: at.plucked[0] < 0.3 && at.plucked[0] < at.machine[0] && at.machine[0] < at.blade[0] && at.blade[0] < at.rock[0] && Object.values(at).every(([a, b]) => Math.abs(a - b) < 0.05) };
 }

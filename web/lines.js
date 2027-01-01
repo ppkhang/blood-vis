@@ -285,7 +285,7 @@ export function sharpen(lines, sung) {
     if (known.length < enough(l.chars.length)) return l;
     last = end;
     const run = (x, y) => l.chars.slice(x, y).reduce((s, c) => s + c[4], 0);
-    return { ...l, guess: false, chars: l.chars.map(([c, t, one, cut, size, , soon], i) => {
+    return { ...l, guess: false, ...(l.guess && { weak: true }), chars: l.chars.map(([c, t, one, cut, size, , soon], i) => {
       const a = known.findLast(x => x <= i), b = known.find(x => x >= i), near = a ?? b;
       return [c, a !== undefined && b !== undefined && a < b ? found[a] + (found[b] - found[a]) * run(a, i) / run(a, b) : found[near] + t - l.chars[near][1], one, cut, size, known.includes(i), ...soon ? [soon] : []];
     }) };
@@ -302,6 +302,43 @@ export function again(lines) {
     const from = l.chars[0][1], was = r.chars[0][1], long = r.chars.at(-1)[1] - was, room = ((lines[k + 1]?.chars[0][1] ?? Infinity) - from) * 0.95, fit = long > 0 ? Math.min(1, room / long) : 1;
     return { ...l, chars: l.chars.map(([c, , ...rest], i) => [c, from + (r.chars[i][1] - was) * fit, ...rest]) };
   });
+}
+
+/**
+ * Lyrics without times: lines nothing was heard of, in a passage that comes more than once, stand where they stood the other time. Two lines or more that were heard
+ * both times have to agree on how much later it is. A time guessed between lines that were heard close by is worth more than one guessed in a long stretch.
+ * A line that was only found because it was asked for (`weak`) may be in the wrong place. So where such lines leave no room for another one of `all`, the lyrics
+ * as written() gives them, the whole stretch is shared out again.
+ */
+export function retrace(lines, all = lines) {
+  const key = l => l.chars.map(c => c[0]).join(''), from = l => l.chars[0][1], to = l => l.chars.at(-1)[1], long = ls => ls.flatMap(l => l.chars).reduce((s, c) => s + c[4], 0), at = new Map(lines.map(l => [l.line, l])), found = new Map();
+  // How many lines in a row were not heard here.
+  const lost = l => { const i = lines.indexOf(l), b = lines.findIndex((x, k) => k >= i && !x.guess); return l.guess ? (b < 0 ? lines.length : b) - 1 - lines.findLastIndex((x, k) => k < i && !x.guess) : 0; };
+  for (const l of lines) for (const o of lines) {
+    const d = o.line - l.line, same = k => at.has(k) && at.has(k + d) && key(at.get(k)) === key(at.get(k + d));
+    // From the first line of each passage that comes again `d` lines further on.
+    if (!d || !same(l.line) || same(l.line - 1)) continue;
+    const run = [];
+    for (let k = l.line; same(k); k++) run.push([at.get(k), at.get(k + d)]);
+    const lags = run.filter(([a, b]) => !a.guess && !b.guess).map(([a, b]) => from(a) - from(b)), lag = lags.length ? median(lags) : 0, sure = lags.filter(x => Math.abs(x - lag) < 0.6).length;
+    if (sure < 2 || sure < lags.length * 0.6) continue;
+    for (const [a, b] of run) if (lost(b) < lost(a) && sure > (found.get(a.line)?.sure ?? 0)) found.set(a.line, { sure, chars: a.chars.map(([c, , ...rest], i) => [c, b.chars[i][1] + lag, ...rest]) });
+  }
+  let out = lines.map((l, k) => {
+    const p = found.get(l.line), a = lines.findLastIndex((x, i) => i < k && !x.guess), b = lines.findIndex((x, i) => i > k && !x.guess);
+    // Between the lines that were heard, and with room for the ones that were not.
+    if (!p || (a >= 0 && p.chars[0][1] - to(lines[a]) < long(lines.slice(a + 1, k)) * 0.06 + 0.01)) return l;
+    // A little faster if it would run into the next one.
+    const start = p.chars[0][1], own = p.chars.at(-1)[1] - start, room = b < 0 ? Infinity : (from(lines[b]) - start - long(lines.slice(k + 1, b)) * 0.06) * 0.95;
+    return room < own * 0.7 ? l : { ...l, put: true, chars: own <= room ? p.chars : p.chars.map(([c, t, ...rest]) => [c, start + (t - start) * room / own, ...rest]) };
+  });
+  // Shares what is between two lines. People sing at 0.08 to 0.4 s a character. With more room than that they are put right before the second one.
+  const share = (a, b, ls) => { const all = long(ls) + 2, room = (from(b) - to(a)) / all, each = room > 0.4 ? 0.2 : room; let gone = 1; return each < 0.08 ? null : ls.map(l => ({ ...l, guess: true, chars: l.chars.map(([c, , one, cut, size]) => { const t = from(b) - each * (all - gone); gone += size; return [c, t, one, cut, size]; }) })); };
+  const between = (firm, todo) => { for (let a = 0, b; a < out.length; a = b) { b = out.findIndex((l, k) => k > a && firm(l)); if (b < 0) break; const ls = firm(out[a]) && todo(out[a], out[b], out.slice(a + 1, b)); if (ls) { out.splice(a + 1, b - a - 1, ...ls); b = a + 1 + ls.length; } } };
+  between(l => l.put || (!l.guess && !l.weak), (a, b, ls) => b.line - a.line - 1 > ls.length && ls.some(l => l.weak) ? (ls = all.filter(l => l.line > a.line && l.line < b.line), share(a, b, ls)) : null);
+  between(l => l.put || !l.guess, (a, b, ls) => ls.length && (a.put || b.put) && !((from(b) - to(a)) / (long(ls) + 2) > 0.4 && from(ls[0]) > to(a) && to(ls.at(-1)) < from(b)) ? share(a, b, ls) : null);
+  // Passages that do not agree with each other could mix up the order.
+  return out.every((l, k) => !k || from(l) > to(out[k - 1])) ? out.map(({ put, ...l }) => l) : lines;
 }
 
 const SAME = 0.6, begins = l => l.chars[0][1], put = (l, t) => ({ ...l, chars: l.chars.map(([c, s, ...rest]) => [c, s + t - begins(l), ...rest]) });
@@ -335,7 +372,7 @@ export function agreed(lines, reads) {
     const all = reads.map(r => r.find(l => l.line === k)).filter(Boolean);
     for (const l of all) {
       const near = all.filter(o => Math.abs(begins(o) - begins(l)) < SAME), ears = near.filter(o => !o.guess);
-      spots.push({ k, t: median(near.map(begins)), worth: ears.length > 1 ? 1 + ears.length : ears.length || 0.2 * near.length, l: ears[0] ?? l });
+      spots.push({ k, t: median(near.map(begins)), worth: ears.length > 1 ? 1 + ears.length : ears.length || 0.2 * near.length, l: ears.find(o => !o.weak) ?? ears[0] ?? l });
     }
   });
   let best = null;

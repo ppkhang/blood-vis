@@ -499,3 +499,21 @@ Start of that line in eight versions of the sound (as it is, 0.6% quieter, moved
 Six songs, lines with a character moved by more than 0.1 s: this one 2, 少女レイ 1, BALALAIKA acoustic 1, YOUNG GIRL A 1, Larping and the なとり cover 0. Asking five times everywhere was tried: 40 s more for this song, and one character 4 s off. Songs split before are split again once.
 
 Not solved: without a split, which is when play is pressed before the first one is done, the line may still be a second early.
+
+### A chorus that comes back, and lines nothing was heard of
+
+GO ON DOLL (200 s, half in English, lyrics without times) fell apart in its second half. The reader only knows Japanese and heard almost nothing from 149 to 170 s. Lines there were guessed, and three that were only found by asking for them were taken as heard. They left no room for one line, which was dropped, and the rest ended up as much as 3.4 s late.
+
+`retrace()` now puts unheard lines of a passage that comes twice where they stood the other time. It found the second chorus 121.9 s after the first. The sound says the same: loudness of the whole mix matches best at 121.55 s, of the singer alone at 121.75 s. Where weak finds leave no room for another line, the stretch is shared out again.
+
+| Line (start) | Before | Now | Sung |
+|---|---|---|---|
+| First of the second chorus | 167.4 s | 164.1 s | about 164.0 s, by the sound |
+| Third of it | 170.7 s | 169.3 s | about 169.2 s, by the sound |
+| One in the fast part, heard once at 154.6 s in its middle | 156.7 s | 155.2 s | about 154.3 s, estimated |
+
+The real page shows these times. Only for lyrics without times, so the six other songs are not touched. With their times hidden: Larping, one line moved, from 1.3 s off to 0.3 s off. YOUNG GIRL A, nothing moved. BALALAIKA acoustic found no lyrics that way.
+
+Tried and left out: asking for the whole unheard stretch at once, in the mix and in the singer alone. Half a second more sound in front gave quite different answers.
+
+Not solved: the fast English part from 150 to 164 s is still shared out evenly, so a line there can be about a second off.

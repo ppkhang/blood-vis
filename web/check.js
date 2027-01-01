@@ -265,7 +265,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, swap, sharpen, again: like, led, agreed, doubt, letGo, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, swap, sharpen, again: like, led, agreed, retrace, doubt, letGo, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -313,6 +313,20 @@ export async function lyrics() {
   tests.doubtSpread = spread.map(c => +c[1].toFixed(2)).join() === '10,11.3,14,14.2,14.4';
   const late = doubt(row([0.6, 1, 1.5, 4, 4.2], [1, 0, 1, 1, 1]), [[1, 2, 3]]); late[0].chars[1][1] = 3.1; late[0].chars[2][1] = 3.3; late[0].chars[1][5] = late[0].chars[2][5] = true;
   tests.letGoBehind = letGo(late, [[1, 2, 3]])[0].chars.map(c => +c[1].toFixed(2)).join() === '0.6,3.1,3.3,4,4.2';
+  {
+    // A chorus that comes back: its first two lines were not heard the second time, the other two were, 60 s later. What was not heard before it makes room.
+    const verse = (n, t, guess) => ({ line: n, guess, chars: ['ねこが', 'なくよ', 'そらの', 'うたを', 'あめの'][n % 5].split('').map((c, i) => [c, t + i * 0.2, 1, 0, 1, !guess]) });
+    const again2 = at4 => retrace([verse(0, 10), verse(1, 12), verse(2, 14), verse(3, 16), verse(4, at4, true), verse(5, 72, true), verse(6, 73, true), verse(7, 74.1), verse(8, 76)]).map(l => l.chars[0][1].toFixed(1)).join();
+    tests.retrace = again2(60) === '10.0,12.0,14.0,16.0,60.0,70.1,72.1,74.1,76.0' && again2(71) === '10.0,12.0,14.0,16.0,69.3,70.1,72.1,74.1,76.0';
+    // A break inside the chorus and wide guesses: nothing may end up out of order. And two lines found by asking, with no room for the one between them.
+    const sorted = ls => ls.every((l, i) => !i || l.chars[0][1] > ls[i - 1].chars.at(-1)[1]);
+    tests.retraceOrder = sorted(retrace([verse(0, 10), verse(1, 13), verse(2, 19.6), verse(3, 22), verse(4, 60), verse(5, 70), verse(6, 73), verse(7, 76.8, true), verse(9, 79.3, true), verse(13, 85.5)])) && sorted(retrace([verse(0, 10), verse(1, 26), verse(2, 29), verse(3, 60), verse(4, 62.5, true), verse(5, 79, true), verse(6, 85.6), verse(7, 88.6)]));
+    const asked = (l, weak) => ({ ...l, weak }), five = [0, 1, 2, 3, 4].map(n => verse(n, 0, true)), narrow = [verse(0, 10), asked(verse(1, 11), true), asked(verse(3, 11.7), true), verse(4, 14)];
+    tests.retraceWeak = retrace(narrow, five).map(l => l.line + (l.guess ? 'g' : '')).join() === '0,1g,2g,3g,4' && sorted(retrace(narrow, five)) && retrace(narrow.map(l => asked(l, false)), five).length === 4;
+    // Only one line to go by, or lines that do not agree: as it was.
+    const alone = [verse(0, 10), verse(1, 12), verse(5, 72, true), verse(6, 73)];
+    tests.retraceAlone = JSON.stringify(retrace(alone)) === JSON.stringify(alone);
+  }
   tests.letGoOrder = [two(Array.from({ length: 14 }, (_, i) => 3 + i * 0.3)), two([2.5, 2.8], true), two([3.5, 3.8], true)].every(ts => ts.every((t, i) => !i || t >= ts[i - 1] - 1e-9));
   // Not heard yet, but sung before: the same rhythm, squeezed if the next line starts sooner.
   const beat = (at, times, guess, word = 'ねこがなく') => ({ guess, chars: [...word].map((c, i) => [c, at + times[i], 1, 0, 1]) }), swing = [0, 0.1, 1, 1.1, 2], flatOne = [0, 0.2, 0.4, 0.6, 0.8], near2 = (l, want) => l.chars.every((c, i) => Math.abs(c[1] - want[i]) < 0.01);

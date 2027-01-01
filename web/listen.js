@@ -1,7 +1,7 @@
 // The lyrics ear, in its own thread: reads a whole song file ahead of the music with ReazonSpeech k2-v2, looks the lyrics up
 // on lrclib.net, and sends back which word to show when, better and better as it gets further.
 import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
-import { align, written, slide, sharpen, again, led, agreed, doubt, letGo, plan } from './lines.js';
+import { align, written, slide, sharpen, again, led, agreed, retrace, doubt, letGo, plan } from './lines.js';
 
 const RATE = 16000, WINDOW = 8, EDGE = 0.5, STEP = WINDOW - 2 * EDGE, PAD = 0.5, MATCH = 0.3;
 // Of a song that is easy to hear nearly every line gets placed (97% in the one tried), of a hard one about half (45 to 67% in three).
@@ -338,7 +338,7 @@ async function follow({ song, live: length }) {
       }
       if (done && !along) best.lines = await reread(best.s, best.lines, (nth, read) => send({ done: false, nth, read }));
       if (done && !along) {
-        const bare = best.lines;
+        const bare = best.s.lines[0].at === null ? retrace(best.lines, written(best.s.lines)) : best.lines;
         // The voice by itself comes from the splitter, which may take longer than reading.
         if (!holding) {
           best.lines = await search(bare);

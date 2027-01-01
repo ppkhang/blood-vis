@@ -169,7 +169,8 @@ async function follow({ song, live: length }) {
   const along = live = length ? { x: song = new Float32Array(Math.ceil(length * RATE)), there: new Uint8Array(Math.ceil(length * 10)) } : null;
   const mine = ++era, long = song.length / RATE, todo = [], reading = () => ({ heard: [], eager: [], ears: new Map(), asked: new Map() }), first = reading(), { heard, eager } = first;
   letIn?.([]);
-  const held = new Promise(r => { letIn = r; });
+  let holding = [];
+  const held = new Promise(r => { letIn = r; }).then(h => holding = h), searched = new Map();
   let sheets = [], best = null, deaf = null, locked = false, chosen = null, online = null;
   for (let t = 0; t < long - 1; t += STEP) todo.push(t);
   const total = todo.length;
@@ -189,25 +190,31 @@ async function follow({ song, live: length }) {
   /**
    * Words after a note that is held for long come later than anyone would guess, too far off for find(). So where two or more characters in a row were
    * not found and have a second more room than they need, that part is heard once more, and they are looked for in all of that room.
+   * Only up to the second `until`, and what was asked before is remembered.
    */
-  const search = async (lines, since) => {
+  const search = async (lines, until = Infinity) => {
     const later = [], all = lines.flatMap(l => l.chars.map(([c, t, , , size, sure], i) => ({ line: l.line, i, k: number.get(c), t, size, known: sure || l.guess, guess: l.guess })));
     const spare = (a, b) => all[b].t - all[a].t - all.slice(a, b).reduce((s, c) => s + c.size, 0) * 0.22;
     // One character all alone, with lost ones before it and a wide gap on both sides, may be anything. Most likely it is sung right before the next one.
     const alone = all.filter((c, k) => {
       const a = all.findLastIndex((x, i) => i < k && x.known), n = all[k + 1];
-      return c.t > since && c.known && !c.guess && a >= 0 && a < k - 1 && n?.line === c.line && n.known && spare(a, k) > 1 && spare(k, k + 1) > 1;
+      return c.known && !c.guess && a >= 0 && a < k - 1 && n?.line === c.line && n.known && spare(a, k) > 1 && spare(k, k + 1) > 1;
     });
     for (const c of alone) { c.known = false; c.was = c.t; c.t = all[all.indexOf(c) + 1].t - c.size * 0.22; }
     for (let a = 1, b; a < all.length; a = b + 1) {
       b = a;
       if (all[a].known) continue;
       while (b + 1 < all.length && !all[b + 1].known) b++;
-      if (b === a || b + 1 === all.length || all[a - 1].t < since || spare(a - 1, b + 1) < 1) continue;
+      if (b === a || b + 1 === all.length || spare(a - 1, b + 1) < 1) continue;
       // shortcut: a note held for more than 5 seconds is out of reach.
       const from = Math.max(0, all[a - 1].t), to = Math.min(all[b + 1].t, from + all.slice(a - 1, b + 1).reduce((s, c) => s + c.size, 0) * 0.22 + 5), start = Math.max(0, from - 1.5);
-      const lost = all.slice(a, b + 1), ask = all.slice(Math.max(0, a - 3), b + 4).filter(c => !c.guess && c.t > start && c.t < to + 1.5);
-      const found = await find(await hear(level(song.slice(start * RATE, (to + 1.5) * RATE))), ask.map(c => c.known ? { k: c.k, lo: c.t - start - 0.4, hi: c.t - start + 0.4 } : { k: c.k, lo: from - start, hi: to - start }), true);
+      const lost = all.slice(a, b + 1);
+      // Not its turn yet: as if nothing had been doubted.
+      if (to + 1.5 > until) { for (const c of lost) if (c.was !== undefined) c.t = c.was; continue; }
+      const ask = all.slice(Math.max(0, a - 3), b + 4).filter(c => !c.guess && c.t > start && c.t < to + 1.5);
+      const key = [start, to, ...ask.map(c => c.k + (c.known ? '@' + c.t.toFixed(1) : ''))].map(x => x.toFixed?.(1) ?? x).join();
+      if (!searched.has(key)) searched.set(key, (await find(await hear(level(song.slice(start * RATE, (to + 1.5) * RATE))), ask.map(c => c.known ? { k: c.k, lo: c.t - start - 0.4, hi: c.t - start + 0.4 } : { k: c.k, lo: from - start, hi: to - start }), true)).map(f => f && [f[0] + start, f[1]]));
+      const found = searched.get(key);
       // Lets messages in.
       await wait(0);
       if (mine !== era) return lines;
@@ -215,7 +222,7 @@ async function follow({ song, live: length }) {
       const asked = lost.filter(c => c.k);
       if (asked.reduce((s, c) => s + (found[ask.indexOf(c)]?.[1] ?? SKIP), 0) / asked.length >= SURE) for (const c of asked) {
         const f = found[ask.indexOf(c)];
-        if (f) { c.t = f[0] + start; c.known = true; }
+        if (f) { c.t = f[0]; c.known = true; }
       } else later.push([all[a - 1], lost, to, all[b + 1]]);
     }
     // Not even then. But the same line may be sung somewhere else, with these heard: the same rhythm again, if it fits in here.
@@ -310,18 +317,21 @@ async function follow({ song, live: length }) {
     const send = more => postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, guess: !!(best && guess), sheet: !!(best && (deaf || !guess)), from: best?.s.from, score: best?.score ?? 0, tried: sheets.length, online, words: heard.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf, ...more });
     if (best && !guess) {
       best.lines = await settle(best.lines, best.s.id, first);
+      // Already playing: what comes next cannot wait until the whole song is read.
+      if (!done && !along && (playing || at > 0)) {
+        const until = todo.find(t => t + WINDOW > at) ?? long;
+        best.lines = await search(best.lines, until);
+        best.lines = again(letGo(best.lines, holding.filter(h => h[2] + 1 < until)));
+      }
       if (done && !along) best.lines = await reread(best.s, best.lines, (nth, read) => send({ done: false, nth, read }));
       if (done && !along) {
-        // Once the song plays, words on screen would jump: only what is well ahead may still change.
-        const since = () => playing || at > 0 ? at + 10 : -1, ahead = fresh => { const s = since(); return fresh.map((l, i) => Math.min(l.chars[0][1], best.lines[i].chars[0][1]) < s ? best.lines[i] : l); };
-        const searched = await search(best.lines, since());
+        best.lines = await search(best.lines);
         if (mine !== era) return;
-        best.lines = ahead(searched);
         // The voice by itself comes from the splitter, which may take longer than reading.
         send({ done: false });
-        const holds = await held, from = since();
+        const holds = await held;
         if (mine !== era) return;
-        best.lines = ahead(again(letGo(best.lines, holds.filter(h => h[0] > from))));
+        best.lines = again(letGo(best.lines, holds));
       }
       if (mine !== era) return;
     }

@@ -473,6 +473,13 @@ Tuned on five voice tracks: 26 holds, no character the model was sure of falls i
 | YOUNG GIRL A | 0 | 0 |
 | BALALAIKA acoustic | 3 | 0 |
 
-In the real page the line Khang pointed at starts at 34.35 s (32.93 s without the search, 34.76 s with it). Measuring adds about 1.5 s to a split; splits kept from before are made again once. If play is pressed while the song is still being read, a line less than 10 s ahead keeps its old time: pressed 15 s after opening, that line still came at 32.93 s.
+In the real page the line Khang pointed at starts at 34.35 s (32.93 s without the search, 34.76 s with it). Measuring adds about 1.5 s to a split; splits kept from before are made again once. Lines less than 10 s ahead used to keep their rough times for good when the song already played as reading ended, even after winding back. A clip of Khang's screen showed exactly those times. Now the part just ahead is corrected while the song is still being read, and only the line on screen stays (`swap()` in `lines.js`). Drawn in the real page, play pressed after:
+
+| Play pressed after | The line (sung from about 34.35 s) | The one after it |
+|---|---|---|
+| before this fix | 32.92 s | 35.62 s |
+| 2 s (the split had not loaded yet) | 34.75 s | 36.92 s |
+| 6 s | 34.33 s | 36.92 s |
+| wound back later | 34.33 s | 36.92 s |
 
 Not solved: a sound stretched inside a word. The last character of that line is shown at 35.05 s and is probably sung near 36 s. Not checked by ear.

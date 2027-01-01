@@ -1,5 +1,5 @@
 // Where the sound comes from. Everything ends up in one analyser that form.js reads.
-import { tags, keep } from './lines.js';
+import { tags, keep, swap } from './lines.js';
 import { driveOf } from './mild.js';
 import { lookUp } from './look.js';
 import { takeApart } from './parts.js';
@@ -51,7 +51,7 @@ export function stop() {
   tap = null;
   $('tube').hidden = true;
   $('tube').replaceChildren();
-  shown = [];
+  shown = latest = [];
   onPlan?.([]);
 }
 
@@ -205,7 +205,8 @@ export function news({ sheet, guess, from, deaf, done, read, plan, online, tried
 }
 /** Ends the wait for a file to be read. */
 let ready;
-let worker, onPlan, say = () => {}, shown = [];
+/** `latest` is the best plan so far, `shown` the same but for a line that was on screen when it came. */
+let worker, onPlan, say = () => {}, shown = [], latest = [];
 /** Where the song is right now, in seconds, or null when that is not known. */
 export const songTime = () => song ? $('audio').currentTime : tube ? tube.clock() : null;
 /** Turns lyrics on or off. `take` gets the words to show, `tell` gets news about it. */
@@ -225,7 +226,8 @@ function ear() {
     if (made !== worker || !(song || tube)) return;
     if (data.done || data.error) ready?.();
     if (data.error) return say(`Lyrics stopped: ${data.error}`);
-    shown = tube ? keep(shown, data.plan, tube.clock()) : data.plan;
+    latest = data.plan;
+    shown = tube ? keep(shown, latest, tube.clock()) : $('audio').paused ? latest : swap(shown, latest, songTime());
     onPlan?.(shown);
     const waits = song && !data.done && $('audio').paused && !$('audio').currentTime;
     say(news(data, !!tube) + (waits ? ' The song starts when it is all read. Press play to start now.' : ''));
@@ -268,6 +270,8 @@ async function readAhead() {
   } catch (e) { if (mine === song) say(`Lyrics could not read this file: ${e.message}`); }
 }
 $('audio').addEventListener('play', () => { document.body.classList.remove('reading'); if (song && !parts && splitting) splitting.abort(); if (song) worker?.postMessage({ at: $('audio').currentTime, playing: true }); });
+// After a jump nobody is reading anything, so lines that were left as they were get their right times too.
+$('audio').addEventListener('seeked', () => { if (song && onPlan) onPlan(shown = latest); });
 $('audio').addEventListener('timeupdate', () => { if (song) worker?.postMessage({ at: $('audio').currentTime, playing: !$('audio').paused }); });
 const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
 

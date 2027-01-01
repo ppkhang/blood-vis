@@ -265,7 +265,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, sharpen, again: like, led, agreed, letGo, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, swap, sharpen, again: like, led, agreed, letGo, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -301,7 +301,7 @@ export async function lyrics() {
   // After a held sound the next one starts where the voice comes back: unheard ones go there together, a heard one only moves a little, and one far off or a guess not at all.
   const after = (times, sure, holds = [[1, 2, 3]], guess = false) => letGo([{ line: 0, guess, chars: times.map((t, i) => ['ねこがなく'[i], t, 1, 0, 1, sure[i]]) }], holds)[0].chars.map(c => +c[1].toFixed(2)).join();
   tests.letGo = after([1, 1.3, 1.5, 4], [1, 0, 0, 1]) === '1,3,3.2,4' && after([1, 1.3, 1.5, 3.2], [1, 0, 0, 1]) === '1,3,3.13,3.2' && after([1, 3.4, 3.6, 4], [1, 1, 0, 1]) === '1,3,3.6,4' && after([1, 1.5, 3.6], [1, 1, 1]) === '1,1.5,3.6'
-    && after([1, 3.8, 4], [1, 1, 1]) === '1,3.8,4' && after([1, 1.3], [1, 0], [[1, 2, 3]], true) === '1,1.3' && after([0, 1.3], [1, 0]) === '0,1.3';
+    && after([1, 3.8, 4], [1, 1, 1]) === '1,3.8,4' && after([1, 1.3], [1, 0], [[1, 2, 3]], true) === '1,1.3' && after([0, 1.3], [1, 0]) === '0,1.3' && after([0.9, 1.1, 1.3, 4], [1, 0, 0, 1]) === '0.9,3,3.2,4' && after([0.8, 1, 1.3, 4], [1, 0, 0, 1]) === '0.8,1,3,4';
   // Nothing moved passes what stays: unheard ones further on, or a line that is a guess.
   const two = (b, guess) => letGo([{ line: 0, chars: [1, 1.3, 1.6].map((t, i) => ['ね', t, 1, 0, 1, !i]) }, { line: 1, guess, chars: b.map(t => ['こ', t, 1, 0, 1]) }], [[1, 2, 3]]).flatMap(l => l.chars.map(c => c[1]));
   tests.letGoOrder = [two(Array.from({ length: 14 }, (_, i) => 3 + i * 0.3)), two([2.5, 2.8], true), two([3.5, 3.8], true)].every(ts => ts.every((t, i) => !i || t >= ts[i - 1] - 1e-9));
@@ -423,6 +423,11 @@ export async function lyrics() {
   // At second 5 the first line is on screen: it stays, the same line timed anew does not come twice, and what follows is taken over.
   const said = (text, at, out) => ({ text, at, out }), kept = keep([said('さかな', 4, 6), said('ふる', 6, 8)], [said('さか', 4.5, 5.2), said('かな', 5.2, 5.8), said('ねこ', 5.8, 7), said('いぬ', 7, 8)], 5);
   tests.keepLate = keep([], [said('さか', 1, 2), said('かな', 4, 6), said('ねこ', 6, 7)], 5).map(p => p.text).join() === 'さか,ねこ' && keep([said('さかな', 4, 6)], [said('とり', 1, 2), said('さかな', 4.2, 6)], 5).map(p => p.text).join() === 'とり,さかな';
+  // A file: the next line moves, the one being read stays and ends when it should, repeats and lines that began by now are not lost, and one shown too early does not come twice.
+  const sung = (text, ...times) => ({ text, at: times[0], out: times.at(-1), times: times.slice(0, -1) }), swapped = (a, b, now) => { const s = swap(a, b, now); return String(swap(s, b, now + 0.1).map(p => p.text + p.times + '-' + p.out)) === String(s.map(p => p.text + p.times + '-' + p.out)) && s.map(p => p.text + p.at + '-' + p.out).join(); };
+  tests.swap = swapped([sung('ねこ', 4, 4.5, 6), sung('いぬ', 6, 6.5, 7)], [sung('ねこ', 4, 8, 9), sung('いぬ', 9.4, 9.8, 11)], 5) === 'ねこ4-9,いぬ9.4-11' && swap([sung('ねこ', 4, 5.5, 6)], [sung('ねこ', 4, 8, 9)], 5)[0].times.join() === '4,8'
+    && swapped([sung('ねこ', 4, 4.5, 6), sung('ねこ', 6, 6.5, 8)], [sung('ねこ', 4, 4.5, 5.9), sung('ねこ', 5.93, 6.5, 8)], 5) === 'ねこ4-5.9,ねこ5.93-8' && swapped([sung('ねこ', 4, 4.5, 6)], [sung('ねこ', 2, 2.5, 4.8), sung('いぬ', 4.9, 5.5, 9)], 5) === 'ねこ2-4,ねこ4-6,いぬ6-9'
+    && swapped([sung('ねこ', 4, 4.5, 6)], [sung('ねこ', 5.4, 5.8, 7)], 5) === 'ねこ4-7' && swapped([], [sung('ねこ', 4, 4.5, 7)], 5) === 'ねこ4-7';
   tests.keep = kept.map(p => p.text).join() === 'さかな,ねこ,いぬ' && kept[0].out === 5.8 && keep([said('さかな', 1, 2)], [said('ねこ', 6, 7)], 5).length === 1;
   const { news } = await import('./sound.js'), say = (d, live = true) => news({ plan: [], read: 0.5, online: { found: 0, down: 0 }, tried: 0, words: 0, ...d }, live), some = { online: { found: 3, down: 0 }, tried: 3 };
   tests.news = say({}).startsWith('No lyrics found') && say({ online: { found: 0, down: 1 } }).includes('did not answer') && say({ online: { found: 2, down: 0 } }).startsWith('No timed') && say({ ...some, words: 101 }).startsWith('No matching')

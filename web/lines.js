@@ -104,6 +104,14 @@ export function keep(old, fresh, now) {
   const rest = fresh.filter(p => p.at >= end || (p.at > now && !shown.includes(p.text)));
   return [...fresh.filter(p => p.at < from && p.out <= now).map(p => ({ ...p, out: Math.min(p.out, from) })), ...on.map(p => ({ ...p, out: Math.min(p.out, rest[0]?.at ?? p.out) })), ...rest];
 }
+/** The same for a song file, where the new plan is right about what comes next: the phrase on screen stays, but what is left of it and its end follow the new times. */
+export function swap(old, fresh, now) {
+  const p = old.findLast(p => p.at <= now && p.out > now);
+  if (!p) return fresh;
+  const same = fresh.find(f => f.text === p.text && f.out > now && f.at < p.out + 0.5), on = same ? { ...p, out: same.out, times: p.times.map((t, i) => t <= now ? t : Math.max(now, same.times[i])) } : p;
+  // Lines that should have begun by now come as soon as there is room, if there is still something left of them.
+  return [...fresh.filter(f => f !== same && f.at < p.at && f.out <= now).map(f => ({ ...f, out: Math.min(f.out, p.at) })), on, ...fresh.filter(f => f !== same && f.out > on.out + (f.at < on.out ? 0.5 : 0)).map(f => f.at < on.out ? { ...f, at: on.out } : f)];
+}
 /**
  * How many seconds later than the lyrics' own times this recording is, from the first few words on: slides all lyrics along what was heard
  * and takes the place where most of it fits, rare characters counting more. `sure` when that place cannot be chance: over eight songs, lyrics
@@ -217,7 +225,11 @@ export function letGo(lines, holds) {
   // Lines that are a guess stay where they are, and nothing is pushed past them.
   const moved = lines.map(l => l.guess ? l : { ...l, chars: l.chars.map(c => [...c]) }), fixed = new Set(), all = moved.flatMap(l => l.guess ? l.chars.map(c => { const x = [...c.slice(0, 5), true]; fixed.add(x); return x; }) : l.chars);
   for (const [from, , back] of holds) {
-    const i = all.findIndex(c => c[1] > from + 0.25), held = all[i - 1], c = all[i];
+    let i = all.findIndex(c => c[1] > from + 0.25);
+    // Heard right where the sound begins, so that is the held one. Any after it that were not heard were only put there.
+    const own = all.findLastIndex((c, j) => (i < 0 || j < i) && c[5] && c[1] > from - 0.12 && c[1] <= from + 0.25);
+    if (own >= 0 && own + 1 < all.length) i = own + 1;
+    const held = all[i - 1], c = all[i];
     // The held sound has to be one that was found around there, or the words are somewhere else altogether.
     if (!c || !held || fixed.has(c) || held[1] < from - 0.6) continue;
     const off = back - c[1];

@@ -63,7 +63,7 @@ The model only knows Japanese. If no lyrics are found, only the Japanese words i
 | `web/form.js` | Scenes, layouts, colours and glitches |
 | `web/sound.js`, `web/tube.js` | Where the sound comes from, YouTube |
 | `web/mild.js` | Scores how hard a whole song file drives before it plays: that sets how high its looks can go, and the mildest songs get a quiet look of their own |
-| `web/listen.js`, `web/lines.js`, `web/words.js` | Lyrics: reading the song, matching, showing |
+| `web/look.js`, `web/listen.js`, `web/lines.js`, `web/words.js` | Lyrics: finding them online, reading the song, matching, showing |
 | `bench.md` | Measurements |
 | `Dockerfile` | Blood 0.0.28, Clang and the WebAssembly linker |
 | `build.ps1` | Checks, tests and builds `web/vis.wasm` |

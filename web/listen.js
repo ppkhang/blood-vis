@@ -1,7 +1,7 @@
 // The lyrics ear, in its own thread: reads a whole song file ahead of the music with ReazonSpeech k2-v2, looks the lyrics up
 // on lrclib.net, and sends back which word to show when, better and better as it gets further.
 import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
-import { titles, sameSong, askAll, linesOf, align, written, slide, sharpen, again, plan } from './lines.js';
+import { align, written, slide, sharpen, again, plan } from './lines.js';
 
 const RATE = 16000, WINDOW = 8, EDGE = 0.5, PAD = 0.5, MATCH = 0.3;
 ort.env.wasm.wasmPaths = { wasm: new URL('./models/lib/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href };
@@ -149,36 +149,13 @@ async function find(h, ask) {
 }
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
-/** Everything that might be this song. Only guessed titles are sent, one after another, as the service asks. */
-/** Lyrics from lrclib.net, which often has times. */
-const until = late => AbortSignal.any([AbortSignal.timeout(10000), late]);
-async function lrclib(q, late) {
-  const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, { headers: { 'Lrclib-Client': 'music-visualizer' }, signal: until(late) });
-  if (!res.ok) throw new Error(res.status);
-  return (await res.json()).filter(r => !r.instrumental && (r.syncedLyrics || r.plainLyrics)).map(r => ({ id: r.id, name: r.trackName, from: 'LRCLIB', long: r.duration, lines: linesOf(r) }));
-}
-/** VocaDB, and UtaiteDB for cover singers, which runs on the same software. Songs by their exact name, never with times. */
-const vocadb = (host, from) => async (q, late) => {
-  const res = await fetch(`https://${host}/api/songs?${new URLSearchParams({ query: q, nameMatchMode: 'Exact', maxResults: 5, sort: 'FavoritedTimes', fields: 'Lyrics', lang: 'Default' })}`, { signal: until(late) });
-  if (!res.ok) throw new Error(res.status);
-  return (await res.json()).items.flatMap(s => s.lyrics.filter(l => l.translationType === 'Original' && l.value).map(l => ({ id: host + l.id, name: s.name, from, long: s.lengthSeconds, lines: linesOf({ plainLyrics: l.value }) })));
-};
-/** What every site has for these titles. A site that does not answer is left out and counted in `down`: the others, or the model alone, will do. */
-async function lookUp(name, tag, timed) {
-  const names = titles(name, tag);
-  // A file takes longer than this to read, so there a slow site costs nothing, and one that hangs is asked once more.
-  const { all: found, down } = await askAll([lrclib, vocadb('vocadb.net', 'VocaDB'), vocadb('utaitedb.net', 'UtaiteDB')], names, { grace: timed ? 2000 : 10000, most: timed ? 9000 : 15000, counts: s => sameSong(s.name, names) && (!timed || s.lines[0]?.at != null) });
-  // The same lyrics are often there many times over. The first site to have them gets the credit.
-  const all = new Map();
-  for (const s of found.flat()) { const k = s.lines.map(l => l.text).join('') + (s.lines[0]?.at != null); if (s.lines.length && (all.get(k)?.from ?? s.from) === s.from) all.set(k, s); }
-  return { found: [...all.values()], down };
-}
-
 let era = 0, at = 0, playing = true, model;
+/** Takes what the page found online for the song being read. */
+let answer;
 /** What has been heard so far of a song that cannot be read ahead: its sound, and which tenths of a second are there. */
 let live = null;
 /** Reads one song. `song` is mono at 16 kHz. Starts where the music is, and does what was skipped last. With `live`, its length in seconds, the sound comes in while it plays. */
-async function follow({ song, live: length, name, tag }) {
+async function follow({ song, live: length }) {
   const along = live = length ? { x: song = new Float32Array(Math.ceil(length * RATE)), there: new Uint8Array(Math.ceil(length * 10)) } : null;
   const mine = ++era, long = song.length / RATE, todo = [], heard = [], eager = [], ears = new Map(), asked = new Map();
   let sheets = [], best = null, deaf = null, locked = false, chosen = null, online = null;
@@ -241,7 +218,7 @@ async function follow({ song, live: length, name, tag }) {
     }
     postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, guess: !!(best && guess), sheet: !!(best && (deaf || !guess)), from: best?.s.from, score: best?.score ?? 0, tried: sheets.length, online, words: heard.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf });
   };
-  const looked = lookUp(name, tag, along).then(({ found: s, down }) => {
+  const looked = new Promise(r => { answer = r; }).then(({ found: s, down }) => {
     online = { found: s.length, down };
     // Without times, lyrics say nothing about what comes next.
     sheets = along ? s.filter(x => x.lines[0]?.at != null) : s;
@@ -275,6 +252,8 @@ async function follow({ song, live: length, name, tag }) {
       if (got.length < 10) eager.push(...keep(await read(h, 2)));
     }
     if (todo.length) await tell(false);
+    // Lets messages in, which otherwise wait until the whole song is read.
+    await wait(0);
     // Well ahead: leave the processor to the picture.
     if (playing && t > at + 30) await wait((performance.now() - began) * 0.5);
   }
@@ -288,6 +267,7 @@ onmessage = ({ data }) => {
     live.x.set(x, from + skip);
     live.there.fill(1, Math.floor((from + skip) / RATE * 10), Math.ceil((from + skip + x.length) / RATE * 10));
   }
+  if (data.sheets) answer?.(data.sheets);
   if (data.song || data.live) follow(data).catch(e => postMessage({ error: e.message }));
   if (data.forget) { era++; live = null; }
   // Loading takes a few seconds, so it starts before there is a song.

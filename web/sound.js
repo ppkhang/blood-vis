@@ -1,6 +1,7 @@
 // Where the sound comes from. Everything ends up in one analyser that form.js reads.
 import { tags, keep } from './lines.js';
 import { driveOf } from './mild.js';
+import { lookUp } from './look.js';
 import { videoIn, search, player } from './tube.js';
 const $ = id => document.getElementById(id);
 let ctx, source, stream;
@@ -211,6 +212,11 @@ function ear() {
   made.onerror = e => { if (made === worker) { ready?.(); say(`Lyrics could not start: ${e.message ?? 'the page could not load the reader'}`, true); } };
   made.postMessage({ warm: true });
 }
+/** Looks the song up and hands what it finds to the lyrics ear, unless that has moved on to another song by then. */
+async function seek(name, tag, timed) {
+  const to = worker, of = song ?? tube, sheets = await lookUp(name, tag, timed).catch(() => ({ found: [], down: 1 }));
+  if (to === worker && of === (song ?? tube)) to.postMessage({ sheets });
+}
 /** Hands the whole file to the lyrics ear, and is done once all of it was read. YouTube cannot be read ahead, so there the ear listens along. */
 async function readAhead() {
   if (!onPlan) return;
@@ -218,7 +224,8 @@ async function readAhead() {
     if (tube.long > 1200) return say('Lyrics: this video is over 20 minutes, too long to follow.');
     say('Lyrics: looking them up...');
     ear();
-    worker.postMessage({ live: tube.long, name: tube.name });
+    worker.postMessage({ live: tube.long });
+    seek(tube.name, undefined, true);
     return listenAlong(tube);
   }
   if (tube) return;
@@ -232,7 +239,8 @@ async function readAhead() {
     if (mine !== song || !onPlan) return;
     ear();
     const first = new Promise(r => { ready = r; });
-    worker.postMessage({ song: x, name: mine.name, tag, at: $('audio').currentTime, playing: !$('audio').paused });
+    worker.postMessage({ song: x, at: $('audio').currentTime, playing: !$('audio').paused });
+    seek(mine.name, tag, false);
     await first;
   } catch (e) { if (mine === song) say(`Lyrics could not read this file: ${e.message}`); }
 }

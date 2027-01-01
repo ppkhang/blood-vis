@@ -442,3 +442,18 @@ Files only. Under 80% of the lines placed by the first read counts as hard: YOUN
 - Reading takes longer: YOUNG GIRL A 93 and 106 s instead of 44, Larping 66 instead of 30, BALALAIKA 79 instead of 32. On a first play the split hides that (YOUNG GIRL A: lyrics done at 84 s, split at 128 s). On a replay the split is remembered and the lyrics are not, so YOUNG GIRL A starts after 64 s.
 - Pressing play during the second read: done 0.5 s later, and no change to the words after that.
 - Not covered: lyrics only timed for a recording of another length stay as the first read had them.
+
+## Words after a held note
+
+A line of 9Lana's プロポーズ came 1.8 s early: the singer holds the last sound before it, the words after were not heard, and were put right behind it. Now two or more unheard characters with over a second to spare are heard once more, anywhere in that gap. If that is unclear, the rhythm of the same line sung elsewhere is used.
+
+| Song | Lines that moved over 0.3 s | Added time |
+|---|---|---|
+| プロポーズ (9Lana, MV) | 7 of 49 | 6.3 s |
+| プロポーズ (なとり cover) | 0 | 1.4 s |
+| 少女レイ | 1, by 0.3 s | 2.8 s |
+| Larping | 0 | 0.6 s |
+| YOUNG GIRL A | 1, in its second half | 1.9 s |
+| BALALAIKA acoustic | 0 | 3.2 s |
+
+On the first song, characters over 0.5 s away from the same line sung elsewhere went from 40 to 22 of 267. How sure the model is: the right words -0.2 to -3.5 on average, words from elsewhere in the song -2.4 to -5, so the limit is -2.5. Not checked by ear.

@@ -223,9 +223,9 @@ export function sharpen(lines, sung) {
     if (known.length < enough(l.chars.length)) return l;
     last = end;
     const run = (x, y) => l.chars.slice(x, y).reduce((s, c) => s + c[4], 0);
-    return { ...l, guess: false, chars: l.chars.map(([c, t, ...rest], i) => {
+    return { ...l, guess: false, chars: l.chars.map(([c, t, one, cut, size], i) => {
       const a = known.findLast(x => x <= i), b = known.find(x => x >= i), near = a ?? b;
-      return [c, a !== undefined && b !== undefined && a < b ? found[a] + (found[b] - found[a]) * run(a, i) / run(a, b) : found[near] + t - l.chars[near][1], ...rest, known.includes(i)];
+      return [c, a !== undefined && b !== undefined && a < b ? found[a] + (found[b] - found[a]) * run(a, i) / run(a, b) : found[near] + t - l.chars[near][1], one, cut, size, known.includes(i)];
     }) };
   });
 }

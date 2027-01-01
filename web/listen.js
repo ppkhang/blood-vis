@@ -98,23 +98,28 @@ async function read(h, push) {
 }
 /**
  * Second question: when is this sung? `ask` holds the characters as { k: number in the model's list, t: second it should be around }.
- * Gives each a second, or undefined where it cannot be told. The best way through all steps, with every character up to NEAR seconds off.
+ * Gives each a second, or undefined where it cannot be told. The best way through all steps, with every character up to NEAR seconds off,
+ * or anywhere from `lo` to `hi` where it has those. `all`: everything asked for is sung in here, so none may
+ * be left out just for being unclear, and each comes as [second, how sure].
  */
-const NEAR = 1.5, SKIP = -5, CLEAR = -2.5;
-async function find(h, ask) {
-  const n = ask.length, asks = [], rows = [], when = s => s * h.each - PAD, held = [];
+const NEAR = 1.5, SKIP = -5, CLEAR = -2.5, SURE = -2.5;
+async function find(h, ask, all) {
+  const n = ask.length, asks = [], rows = [], when = s => s * h.each - PAD, held = [], lo = ask.map(c => c.lo ?? c.t - NEAR), hi = ask.map(c => c.hi ?? c.t + NEAR);
+  // In order, so that what may be sung at one moment is always one stretch of characters.
+  for (let u = n - 2; u >= 0; u--) lo[u] = Math.min(lo[u], lo[u + 1]);
+  for (let u = 1; u < n; u++) hi[u] = Math.max(hi[u], hi[u - 1]);
   for (let u = 0; u <= n; u++) held.push(await after(ask[u - 2]?.k ?? 0, ask[u - 1]?.k ?? 0));
   for (let s = 0; s < h.steps; s++) {
     const row = [];
-    for (let u = 0; u <= n; u++) if ((!u || ask[u - 1].t - NEAR <= when(s)) && (u === n || ask[u].t + NEAR >= when(s))) { row.push([u, asks.length]); asks.push([s, held[u]]); }
+    for (let u = 0; u <= n; u++) if ((!u || lo[u - 1] <= when(s)) && (u === n || hi[u] >= when(s))) { row.push([u, asks.length]); asks.push([s, held[u]]); }
     rows.push(row);
   }
   // For each: how likely silence is, and the next character.
   const quiet = new Float32Array(asks.length), next = new Float32Array(asks.length), at = rows.flat();
   for (let i = 0; i < asks.length; i += 128) {
-    const some = asks.slice(i, i + 128), all = await likely(h, some), V = all.length / some.length;
+    const some = asks.slice(i, i + 128), odds = await likely(h, some), V = odds.length / some.length;
     some.forEach((_, j) => {
-      const v = all.subarray(j * V, (j + 1) * V), k = ask[at[i + j][0]]?.k;
+      const v = odds.subarray(j * V, (j + 1) * V), k = ask[at[i + j][0]]?.k;
       let top = -Infinity, sum = 0;
       for (let x = 0; x < V; x++) if (v[x] > top) top = v[x];
       for (let x = 0; x < V; x++) if (v[x] > top - 10) sum += Math.exp(v[x] - top);
@@ -140,16 +145,17 @@ async function find(h, ask) {
     how.push([way, late]);
   }
   const out = Array(n).fill(undefined);
-  let u = best.indexOf(Math.max(...best));
+  let u = all && best[n] > -Infinity ? n : best.indexOf(Math.max(...best));
   for (let s = h.steps - 1; s >= 0 && u; s--) {
     const [way, late] = how[s];
     while (u && way[u] === 2) u--;
-    if (u && way[u] === 1) { u--; const i = rows[s].find(r => r[0] === u)?.[1]; if (next[i] > CLEAR) out[u] = when(s); }
+    if (u && way[u] === 1) { u--; const i = rows[s].find(r => r[0] === u)?.[1]; if (all) out[u] = [when(s), next[i]]; else if (next[i] > CLEAR) out[u] = when(s); }
     while (u && late[u]) u--;
   }
   return out;
 }
 
+const peak = x => x.reduce((a, v) => Math.max(a, Math.abs(v)), 0), level = x => { const loud = peak(x); return loud ? x.map(v => v * 0.9 / loud) : x; };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let era = 0, at = 0, playing = true, model;
 /** Takes what the page found online for the song being read. */
@@ -176,14 +182,59 @@ async function follow({ song, live: length }) {
     for (const a of asked.values()) if (a.key === key) for (const [c, s] of a.found) { if (!sung.has(c.line)) sung.set(c.line, []); sung.get(c.line)[c.i] = s; }
     return again(sharpen(lines, sung));
   };
+  /**
+   * Words after a note that is held for long come later than anyone would guess, too far off for find(). So where two or more characters in a row were
+   * not found and have a second more room than they need, that part is heard once more, and they are looked for in all of that room.
+   */
+  const search = async lines => {
+    const later = [], all = lines.flatMap(l => l.chars.map(([c, t, , , size, sure], i) => ({ line: l.line, i, k: number.get(c), t, size, known: sure || l.guess, guess: l.guess })));
+    const spare = (a, b) => all[b].t - all[a].t - all.slice(a, b).reduce((s, c) => s + c.size, 0) * 0.22;
+    // One character all alone, with lost ones before it and a wide gap on both sides, may be anything. Most likely it is sung right before the next one.
+    const alone = all.filter((c, k) => {
+      const a = all.findLastIndex((x, i) => i < k && x.known), n = all[k + 1];
+      return c.known && !c.guess && a >= 0 && a < k - 1 && n?.line === c.line && n.known && spare(a, k) > 1 && spare(k, k + 1) > 1;
+    });
+    for (const c of alone) { c.known = false; c.was = c.t; c.t = all[all.indexOf(c) + 1].t - c.size * 0.22; }
+    for (let a = 1, b; a < all.length; a = b + 1) {
+      b = a;
+      if (all[a].known) continue;
+      while (b + 1 < all.length && !all[b + 1].known) b++;
+      if (b === a || b + 1 === all.length || spare(a - 1, b + 1) < 1) continue;
+      // shortcut: a note held for more than 5 seconds is out of reach.
+      const from = Math.max(0, all[a - 1].t), to = Math.min(all[b + 1].t, from + all.slice(a - 1, b + 1).reduce((s, c) => s + c.size, 0) * 0.22 + 5), start = Math.max(0, from - 1.5);
+      const lost = all.slice(a, b + 1), ask = all.slice(Math.max(0, a - 3), b + 4).filter(c => !c.guess && c.t > start && c.t < to + 1.5);
+      const found = await find(await hear(level(song.slice(start * RATE, (to + 1.5) * RATE))), ask.map(c => c.known ? { k: c.k, lo: c.t - start - 0.4, hi: c.t - start + 0.4 } : { k: c.k, lo: from - start, hi: to - start }), true);
+      // Lets messages in. Once the song plays, words on screen would jump.
+      await wait(0);
+      if (mine !== era || playing || at > 0) return lines;
+      // Words that are not there at all come to -3 to -5, the right ones mostly to more than -2.
+      const asked = lost.filter(c => c.k);
+      if (asked.reduce((s, c) => s + (found[ask.indexOf(c)]?.[1] ?? SKIP), 0) / asked.length >= SURE) for (const c of asked) {
+        const f = found[ask.indexOf(c)];
+        if (f) { c.t = f[0] + start; c.known = true; }
+      } else later.push([all[a - 1], lost, to, all[b + 1]]);
+    }
+    // Not even then. But the same line may be sung somewhere else, with these heard: the same rhythm again, if it fits in here.
+    const text = new Map(lines.map(l => [l.line, l.chars.map(c => c[0]).join('')])), of = (line, i) => all.find(c => c.line === line && c.i === i);
+    for (const [p, lost, to, q] of later) {
+      const rest = lost.filter(c => c.line === p.line), [same] = lines.filter(l => l.line !== p.line && text.get(l.line) === text.get(p.line)).map(l => [p, ...rest].map(c => of(l.line, c.i))).filter(cs => cs.every(c => c.known && !c.guess));
+      // With more of the line behind it, that has to be as far off as it is there.
+      const s = same && q.line === p.line && of(same[0].line, q.i), fits = rest.length && same && p.t + same.at(-1).t - same[0].t < to && (!s || (s.known && Math.abs(q.t - p.t - s.t + same[0].t) < 0.5));
+      if (fits) rest.forEach((c, i) => { c.t = p.t + same[i + 1].t - same[0].t; c.known = true; });
+      // Nothing to go by, so the lone one stays where it was heard.
+      else for (const c of lost) if (c.was !== undefined) c.t = c.was;
+    }
+    const sung = new Map();
+    for (const c of all) if ((c.known || alone.includes(c)) && !c.guess) { if (!sung.has(c.line)) sung.set(c.line, []); sung.get(c.line)[c.i] = c.t; }
+    return again(sharpen(lines, sung));
+  };
   /** Reads the window that starts at `t` into `r`. */
   const take = async (t, r) => {
-    const from = Math.max(0, t), x = song.slice(from * RATE, (t + WINDOW) * RATE), loud = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+    const from = Math.max(0, t), x = song.slice(from * RATE, (t + WINDOW) * RATE), loud = peak(x);
     // Under about -50 dB there is nothing to read, and turning it up would only invent words.
     if (loud <= 0.003) return;
-    for (let k = 0; k < x.length; k++) x[k] *= 0.9 / loud;
     // Neighbouring windows overlap, and each keeps only its middle: words at the very edge are cut in half.
-    const keep = c => c.map(([a, s, p]) => [a, s + from, p]).filter(([, s]) => inside(s, t)), h = await hear(x), got = keep(await read(h, 1));
+    const keep = c => c.map(([a, s, p]) => [a, s + from, p]).filter(([, s]) => inside(s, t)), h = await hear(level(x)), got = keep(await read(h, 1));
     r.ears.set(t, h);
     r.heard.push(...got);
     // Loud, fast repeating makes the model go quiet. When it hears next to nothing, it gets a push to guess.
@@ -256,6 +307,7 @@ async function follow({ song, live: length }) {
     if (best && !guess) {
       best.lines = await settle(best.lines, best.s.id, first);
       if (done && !along) best.lines = await reread(best.s, best.lines, (nth, read) => send({ done: false, nth, read }));
+      if (done && !along) best.lines = await search(best.lines);
       if (mine !== era) return;
     }
     send();
@@ -273,10 +325,10 @@ async function follow({ song, live: length }) {
       const to = along.there.lastIndexOf(1) / 10, from = Math.max(0, to - WINDOW);
       if (locked || to < next || !sheets.length || heard.length > 100 || !along.there.subarray(from * 10, to * 10).every(Boolean)) { await wait(200); continue; }
       next = to + 2;
-      const x = song.slice(from * RATE, to * RATE), loud = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+      const x = song.slice(from * RATE, to * RATE), loud = peak(x);
       if (loud < 0.003) continue;
       const known = Math.max(0, ...heard.map(h => h[1]));
-      now = (await read(await hear(x.map(v => v * 0.9 / loud)), 1)).map(([c, s, p]) => [c, s + from, p]).filter(([, s]) => s > known + 0.1);
+      now = (await read(await hear(level(x)), 1)).map(([c, s, p]) => [c, s + from, p]).filter(([, s]) => s > known + 0.1);
       await tell(false);
       continue;
     }

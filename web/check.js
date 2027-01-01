@@ -290,6 +290,9 @@ export async function lyrics() {
   // Asked again for exactly these words: the sure ones say when, the rest go in between, and two letters are not enough.
   const exact = sharpen(got.lines, new Map([[0, [16.5, undefined, 17.5, undefined, 18.5, 19, 19.5, 20]], [1, [22, 22.2]]]));
   tests.asked = Math.abs(exact[0].chars[1][1] - 17) < 0.01 && Math.abs(exact[0].chars[3][1] - 18) < 0.01 && !exact[0].guess && exact[1] === got.lines[1];
+  // Found in a later look: what was heard is marked anew, or a held note before it is never the big word.
+  const later = sharpen(sharpen([{ line: 0, guess: false, chars: as('ねこがなく', 1, 1).map(c => [...c, 0, 1]) }], new Map([[0, [1, 1.2, 1.4]]])), new Map([[0, [1, 1.2, 1.4, 4, 4.2]]]))[0].chars;
+  tests.askedTwice = later.every(c => c.length === 6 && c[5]) && Math.abs(later[3][1] - 4) < 0.01;
   // Not heard yet, but sung before: the same rhythm, squeezed if the next line starts sooner.
   const beat = (at, times, guess, word = 'ねこがなく') => ({ guess, chars: [...word].map((c, i) => [c, at + times[i], 1, 0, 1]) }), swing = [0, 0.1, 1, 1.1, 2], flatOne = [0, 0.2, 0.4, 0.6, 0.8], near2 = (l, want) => l.chars.every((c, i) => Math.abs(c[1] - want[i]) < 0.01);
   const sungAgain = like([beat(1, swing, false), beat(10, flatOne, true), beat(11, flatOne, true), beat(20, flatOne, false), beat(30, flatOne, true, 'ほかのうた')]);

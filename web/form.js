@@ -2,7 +2,8 @@
 import { analyser, lyrics, songTime, mild, drive, parts } from './sound.js';
 import { put, ahead, CRASH, BASSED, DEEP, LOWS, STRUCK, STAYS, TENS, SLOTS } from './parts.js';
 import * as words from './words.js';
-import { newBand, listen, seat, move } from './band.js';
+import { newBand, listen } from './band.js';
+import { newStage, choose, returns } from './acts.js';
 import { newMemory, remember, recall } from './memory.js';
 
 const KICK = 0, SNARE = 1, HAT = 2, DROP = 5, BANDS = 1168, HITS = 1312, FULL = 36, BUSY = 37, BRIGHT = 38, BASS = 39, FORM = 44;
@@ -35,31 +36,30 @@ const INKS = [
 //   a new line: next layout and camera   up or down in their range: new colours   back after a rest: new form
 //   the form also leans a little with height, slides, held notes and strain. With nobody singing, bars and chords take over.
 // Drums and guitars are the force:
-//   kick: squashes, punches at you       snare: whips sideways, one clean slice      each pitch range: its own strips jump
-//   a big drum, or a stroke of heavy picking: slams the form flat and wide        fast fill: the picture sticks
-//   the kick leaves: bare page           it comes back or doubles up: new form    a fill lands: next page
+//   kick: squashes, punches at you       snare: whips sideways      each pitch range: its own strips jump
+//   a big drum, or a stroke of heavy picking: slams the form flat and wide
+//   the kick leaves: next page           it comes back or doubles up: new form    a fill lands: next page
 //   build-up: it closes in               drop: loud music shatters                louder or quieter part: new form
-// The windows are the band (band.js): each follows one part and moves its own way.
-// Louder is closer, faster and packed with more windows, and the loudest steps stack two glitches. `prints`: how the form
-// is drawn, then how the windows draw it, in turn; one set per song and step. `plans` are layouts from simple to packed.
+// What lies on top of the form is there for the person watching (acts.js): one thing at a time, and most of the time nothing.
+// Louder is closer and faster, with shorter rests in between. `prints`: how the form is drawn, in turn from form to form; one set per song and step.
 // `mix`: the second body that grows into the first towards the top of the step, and how much of it.
 const STEPS = [
   { name: 'STILL', bodies: [LIGHT], prints: [[6, 6]], plans: ['full'], beats: 16, pages: 9 },
-  { name: 'CALM', bodies: [FLOWER, RIBBON], mix: { [FLOWER]: [RIBBON, 0.25], [RIBBON]: [FLOWER, 0.3] }, prints: [[2, 3], [8, 3]], plans: ['full', 'circle'], beats: 16, pages: 4 },
-  { name: 'SWING', bodies: [RIBBON, MACHINE], mix: { [RIBBON]: [CITY, 0.35], [MACHINE]: [FLOWER, 0.45] }, prints: [[8, 5, 3], [4, 3, 5]], plans: ['full', 'circle', 'half', 'stairs'], beats: 16, pages: 4 },
-  { name: 'LIVE', bodies: [MACHINE, CITY, RIBBON], mix: { [MACHINE]: [CITY, 0.25], [CITY]: [MACHINE, 0.25], [RIBBON]: [WAVE, 0.25] }, prints: [[0, 3, 5], [0, 5, 4]], plans: ['full', 'lens', 'half', 'slant', 'strips'], beats: 16, pages: 4 },
-  { name: 'HARD', bodies: [CITY, WAVE, MACHINE], mix: { [CITY]: [WAVE, 0.3], [WAVE]: [CITY, 0.3], [MACHINE]: [BLADE, 0.25] }, prints: [[0, 5, 4], [4, 0, 5], [0, 8, 1]], plans: ['lens', 'slant', 'half', 'diamond', 'thirds', 'rows', 'strips'], beats: 12, pages: 5 },
-  { name: 'HEAVY', bodies: [CITY, WAVE, TUNNEL, MACHINE], mix: { [CITY]: [BLADE, 0.4], [WAVE]: [BLADE, 0.4], [MACHINE]: [BLADE, 0.4] }, prints: [[0, 7, 3], [8, 0, 7], [0, 1, 9]], plans: ['target', 'slant', 'cross', 'stairs', 'windows'], beats: 8, pages: 5 },
-  { name: 'MAX', bodies: [BLADE, TUNNEL, WAVE], mix: { [BLADE]: [CITY, 0.2], [WAVE]: [BLADE, 0.25] }, prints: [[0, 5, 9, 4], [0, 9, 8, 1], [0, 4, 5, 9]], plans: ['slant', 'thirds', 'rows', 'strips', 'copies', 'windows'], beats: 8, pages: 6 },
-  { name: 'PEAK', bodies: [BLADE, CITY], mix: { [BLADE]: [MACHINE, 0.3] }, prints: [[0, 3, 1], [0, 9, 3]], plans: ['corners', 'full', 'target'], beats: 16, pages: 9 },
+  { name: 'CALM', bodies: [FLOWER, RIBBON], mix: { [FLOWER]: [RIBBON, 0.25], [RIBBON]: [FLOWER, 0.3] }, prints: [[2, 3], [8, 3]], beats: 16, pages: 4 },
+  { name: 'SWING', bodies: [RIBBON, MACHINE], mix: { [RIBBON]: [CITY, 0.35], [MACHINE]: [FLOWER, 0.45] }, prints: [[8, 5, 3], [4, 3, 5]], beats: 16, pages: 4 },
+  { name: 'LIVE', bodies: [MACHINE, CITY, RIBBON], mix: { [MACHINE]: [CITY, 0.25], [CITY]: [MACHINE, 0.25], [RIBBON]: [WAVE, 0.25] }, prints: [[0, 3, 5], [0, 5, 4]], beats: 16, pages: 4 },
+  { name: 'HARD', bodies: [CITY, WAVE, MACHINE], mix: { [CITY]: [WAVE, 0.3], [WAVE]: [CITY, 0.3], [MACHINE]: [BLADE, 0.25] }, prints: [[0, 5, 4], [4, 0, 5], [0, 8, 1]], beats: 12, pages: 5 },
+  { name: 'HEAVY', bodies: [CITY, WAVE, TUNNEL, MACHINE], mix: { [CITY]: [BLADE, 0.4], [WAVE]: [BLADE, 0.4], [MACHINE]: [BLADE, 0.4] }, prints: [[0, 7, 3], [8, 0, 7], [0, 1, 9]], beats: 8, pages: 5 },
+  { name: 'MAX', bodies: [BLADE, TUNNEL, WAVE], mix: { [BLADE]: [CITY, 0.2], [WAVE]: [BLADE, 0.25] }, prints: [[0, 5, 9, 4], [0, 9, 8, 1], [0, 4, 5, 9]], beats: 8, pages: 6 },
+  { name: 'PEAK', bodies: [BLADE, CITY], mix: { [BLADE]: [MACHINE, 0.3] }, prints: [[0, 3, 1], [0, 9, 3]], beats: 16, pages: 9 },
 ];
 // Mild songs have a look of their own: one soft body at a time on a quiet page, printed in lines that shake like strings when
 // the guitar is struck. A new line of singing glides on to the next view, nothing glitches, and all eight steps fit into the first four.
 const MILD = [
   STEPS[0],
-  { name: 'CALM', bodies: [RIBBON, FLOWER], prints: [[12, 12]], plans: ['full'], beats: 32, pages: 3 },
-  { name: 'SWING', bodies: [FLOWER, WAVE], mix: { [FLOWER]: [RIBBON, 0.3], [WAVE]: [RIBBON, 0.25] }, prints: [[12, 8, 12]], plans: ['full', 'circle'], beats: 32, pages: 3 },
-  { name: 'LIVE', bodies: [WAVE, RIBBON, FLOWER], mix: { [WAVE]: [FLOWER, 0.3], [RIBBON]: [WAVE, 0.35], [FLOWER]: [RIBBON, 0.45] }, prints: [[12, 8, 3]], plans: ['full', 'circle', 'half'], beats: 32, pages: 3 },
+  { name: 'CALM', bodies: [RIBBON, FLOWER], prints: [[12, 12]], beats: 32, pages: 3 },
+  { name: 'SWING', bodies: [FLOWER, WAVE], mix: { [FLOWER]: [RIBBON, 0.3], [WAVE]: [RIBBON, 0.25] }, prints: [[12, 8, 12]], beats: 32, pages: 3 },
+  { name: 'LIVE', bodies: [WAVE, RIBBON, FLOWER], mix: { [WAVE]: [FLOWER, 0.3], [RIBBON]: [WAVE, 0.35], [FLOWER]: [RIBBON, 0.45] }, prints: [[12, 8, 3]], beats: 32, pages: 3 },
 ];
 const DUSK = ['f3e9dc 2b3a55 d9785f 8fa89b', '1d2438 f1dfc3 d98a6a 7fa3b5', 'dfe5dd 37474f c2607a d9a441', '2a1f2d eec9b0 b5657b 8fb0a9'].map(hex);
 const steps = () => mild ? MILD : STEPS;
@@ -73,8 +73,8 @@ const DIALS = {
   jolt: [0.3, 0.6, 0.9, 1.1, 1.05, 1, 0.8, 0.35], play: [0.6, 0.8, 1, 1.2, 1.1, 1, 0.9, 1], burst: [0, 0, 0.15, 0.45, 0.8, 1.2, 1.6, 1], loud: [0, 1, 1.5, 2.2, 2.8, 3.4, 4, 4.4],
 };
 // `heat` is the place on that line, `within` how far through its step the music is, 0 to 1, and `rule` this frame's settings.
-// `rise` follows `within` smoothly and drives what can be seen building up inside a step: more windows, a second body, echoes
-// behind the form, a fourth colour, coarser print, thicker frames, busier layouts, more tilt.
+// `rise` follows `within` smoothly and drives what can be seen building up inside a step: a second body, echoes
+// behind the form, a fourth colour, coarser print, thicker frames, more tilt.
 let heat = 0, within = 0, rise = 0, grain = 1, rule = STEPS[0];
 const LIVE = 3, HARD = 4, MOST = 6;
 const NAMES = ['LIGHT', 'FLOWER', 'MACHINE', 'BLADE', 'CITY', 'TUNNEL', 'WAVE', 'RIBBON'];
@@ -140,7 +140,7 @@ const FULLSCREEN = `out vec2 uv; void main() { uv = vec2(gl_VertexID & 1, gl_Ver
 const page = program(FULLSCREEN, `
   in vec2 uv; out vec4 o;
   uniform sampler2D form, before; uniform vec2 res; uniform vec3 ink[4]; uniform vec4 box[${MAX}], look[${MAX}]; uniform float kind[${MAX}], shift[${MAX}];
-  uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform sampler2D words; uniform float wordOn, grain, frame; uniform vec2 echo, pluck; uniform float wipe;
+  uniform int boxes; uniform float tick, seed, force; uniform vec2 glitch[2]; uniform sampler2D words; uniform float wordOn, grain, frame; uniform vec2 echo, pluck; uniform float wipe;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   vec4 get(vec2 q) { return textureLod(form, vec2(q.x * res.y / res.x, q.y) + .5, 0.); }
   // The ink for a job (0 ground, 1 main, 2 second, 3 spark) in a window. Windows 0 to 3 start at another ink each. 4 is the page with ground and main swapped.
@@ -192,14 +192,7 @@ const page = program(FULLSCREEN, `
   }
   // Every glitch moves whole pieces in one jump, and s picks which pieces.
   vec2 bend(vec2 q, int m, float s) {
-    if (m == 1 && abs(q.y - (mod(s, 3.) - 1.) * .27) < .12) q.x += (mod(s, 2.) * 2. - 1.) * .16 * force; // one slab sideways: s says which of three, and which way
     if (m == 2) { float n = floor(q.x * 9.); if (hash(vec2(n, s)) < .25 + .3 * force) q.y += (floor(hash(vec2(s, n)) * 4.) - 1.5) * .16 * force; } // columns up and down
-    if (m == 3) { vec2 n = floor(q * vec2(5, 4)); if (hash(n + s) < .45) q += (floor(vec2(hash(n + s + 3.), hash(n + s + 7.)) * 3.) - 1.) * .24; } // blocks swapped
-    if (m == 4) { if (hash(vec2(s, 2)) < .5) q.x = -abs(q.x); else q.y = abs(q.y); } // mirror
-    if (m == 5) { float n = 2. + floor(hash(vec2(s, 1)) * 3.); q = (fract(q * n * .5 + .5) - .5) * 1.1; } // copies
-    if (m == 6) { vec2 n = floor(q * vec2(4, 3)); if (hash(n + s) < .55) q = (floor(q * 20.) + .5) / 20.; } // chunks lose detail
-    if (m == 7) { float y = (hash(vec2(s, 5)) - .5) * .6; if (abs(q.y - y) < .24) q.y = y + mod(q.y - y, .04); } // stuck lines
-    if (m == 8) q *= 1. + mod(floor(max(abs(q.x) * .7, abs(q.y)) * 9.), 3.) * .45; // nested frames
     if (m == 9) { float n = floor(dot(q, vec2(.8, .6)) * 6.); if (hash(vec2(n, s)) < .5) q += vec2(-.6, .8) * (floor(hash(vec2(s, n)) * 3.) - 1.) * .24; } // diagonal cuts
     return q;
   }
@@ -208,23 +201,14 @@ const page = program(FULLSCREEN, `
     // A new scene wipes the old one away in bars of uneven width. New words show through at once.
     float bar = floor(whole.x * 23. + 3. * sin(floor(whole.x * 9.) * 4.7));
     if (hash(vec2(bar, floor(seed) + 31.)) < wipe && !(wordOn > .5 && textureLod(words, vec2(whole.x * res.y / res.x, whole.y) + .5, 0.).a > .5)) { o = texelFetch(before, ivec2(gl_FragCoord.xy), 0); return; }
-    // Frozen blocks keep the exact last picture. No blending, no drift.
-    if (hash(floor(q * vec2(6, 8)) + seed) < frozen) { o = texelFetch(before, ivec2(gl_FragCoord.xy), 0); return; }
-    int bump = 0; vec2 torn = vec2(0);
+    vec2 torn = vec2(0);
     for (int i = 0; i < 2; i++) {
       int m = int(glitch[i].x); float s = glitch[i].y;
-      // Half the lines stay on the last picture.
-      if (m == 10 && mod(floor(gl_FragCoord.y / res.y * 80.), 2.) < 1.) { o = texelFetch(before, ivec2(gl_FragCoord.xy), 0); return; }
-      // Some blocks print in the wrong colours.
-      if (m == 11 && hash(floor(q * vec2(7, 5)) + s) < .3) bump = 1 + int(hash(vec2(s, 9)) * 3.);
       vec2 was = q;
       q = bend(q, m, s);
-      // Hard cuts go through the lyrics too, half as far, so they can still be read. Mirrors, copies and the like leave them whole.
-      if (m == 1 || m == 2 || m == 9) torn += (q - was) * .5;
+      // Hard cuts go through the lyrics too, half as far, so they can still be read.
+      torn += (q - was) * .5;
     }
-    // Melting: columns below a line repeat the pixel at that line.
-    float col = floor(q.x * 90.), line = .5 - melt * (.35 + .75 * hash(vec2(col, floor(col / 7.))));
-    vec2 from = vec2(q.x, melt > 0. && -q.y > line - .02 ? -line : q.y);
     // Only the front window is painted, and textures are read without mip levels: both matter on built-in graphics chips.
     vec3 c = ink[0]; int top = -1; float rim = 0.;
     for (int i = 0; i < boxes; i++) {
@@ -233,11 +217,12 @@ const page = program(FULLSCREEN, `
       vec2 d = abs(e) - box[i].zw; float in_ = cut == 1 ? length(e) - box[i].z : cut == 3 ? abs(e.x) + abs(e.y) - box[i].z : max(d.x, d.y);
       if (in_ < 0.) { top = i; rim = in_; }
     }
-    if (top > 0 && rim > -frame) c = tone(int(shift[top]), 1);
-    else if (top >= 0) c = paint((from - box[top].xy) * look[top].x + look[top].yz, int(kind[top]), bump > 0 ? (int(shift[top]) + bump) % 4 : int(shift[top]));
+    // The page is a window as well, with its edge out of sight while it is open. 4: a piece without an edge.
+    if (top >= 0 && rim > -frame && int(look[top].w) != 4) c = tone(int(shift[top]), 1);
+    else if (top >= 0) c = paint((q - box[top].xy) * look[top].x + look[top].yz, int(kind[top]), int(shift[top]));
     // Bigger flat copies of the form behind it, on the page itself only.
     if (top == 0 && echo.x > 0. && int(kind[0]) != 6) {
-      vec2 p = from - box[0].xy;
+      vec2 p = (q - box[0].xy) * look[0].x + look[0].yz;
       if (get(p).a < .5) c = mix(c, ink[1], get(p * .78).a > .5 ? .32 * echo.x : get(p * .6).a > .5 ? .16 * echo.y : 0.);
     }
     // Lyrics are printed anew in each window: its ground colour around them, and on it the ink that stands out most. A thick edge keeps them readable on anything.
@@ -246,7 +231,7 @@ const page = program(FULLSCREEN, `
       vec2 spot = whole + torn, at = vec2(spot.x * res.y / res.x, spot.y) + .5; vec4 w = textureLod(words, at, 0.); float edge = 0.;
       int k = top < 0 ? 0 : shift[top] > 3.5 ? 1 : int(shift[top]), far = k, mid = k; float most = -1., less = -1.;
       for (int i = 0; i < 4; i++) { float d = abs(dot(ink[i] - ink[k], vec3(.3, .6, .1))); if (i == k) continue; if (d > most) { less = most; mid = far; most = d; far = i; } else if (d > less && ink[i] != ink[far]) { less = d; mid = i; } }
-      bool behind = wordOn < 1.5 && top >= 0 && get((from - box[top].xy) * look[top].x + look[top].yz).a > .5;
+      bool behind = wordOn < 1.5 && top >= 0 && get((q - box[top].xy) * look[top].x + look[top].yz).a > .5;
       for (int i = 0; i < 8; i++) { vec4 e = textureLod(words, at + vec2(cos(float(i) * .785) * res.y / res.x, sin(float(i) * .785)) * .011, 0.); edge = max(edge, behind ? step(.75, e.r) : e.a); }
       bool own = w.a > .5 && w.r < .4;
       if (w.r > .75) c = ink[far]; else if (w.a > .5 && !own && !behind) c = ink[mid]; else if (edge > .5 || own) c = ink[k];
@@ -254,14 +239,14 @@ const page = program(FULLSCREEN, `
     o = vec4(c, 1);
   }`);
 const show = program(FULLSCREEN, `
-  in vec2 uv; out vec4 o; uniform sampler2D page, type; uniform float split, flip; uniform vec2 res;
+  in vec2 uv; out vec4 o; uniform sampler2D page, type; uniform float split; uniform vec2 res;
   void main() {
     vec2 d = vec2(split, 0);
     vec3 c = vec3(texture(page, uv + d).r, texture(page, uv).g, texture(page, uv - d).b);
     float t = texture(type, vec2(uv.x, 1. - uv.y)).a;
     // Lettering turns black or white, whichever can be read on what is behind it.
     c = mix(c, vec3(dot(c, vec3(.3, .6, .1)) > .45 ? 0. : 1.), t);
-    o = vec4(mix(c, 1. - c, flip), 1);
+    o = vec4(c, 1);
   }`);
 
 const texture = (w, h, format = gl.RGBA8) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR); return t; };
@@ -304,10 +289,10 @@ function camera(eye, roll, zoom) {
 
 let blood, state, spec, fine, side2, formAt, asksAt, buffer, typeBuffer, sheetTex, sheetAt = -1, phrases = [], songClock = songTime;
 let now = 0, cutAt = -9, inksAt = -9, dropAt = -9, tier = 0, inks = INKS[0][0], boxes = [], letterAt = -1;
-let burst = 0, turnTo = 0, frozenTill = -9, splitTill = -9, kickAt = -9, seed = 0, hushed = 0, cam, eye, yaw = 0.5, high = 0.4, dist = 4, roll = 0, variant = 1, flip = 0, beats = 0;
-// The body on show, how much of each there is, and when it last changed. `plan` is the layout.
-let sets = 0, setAt = -9, slicedAt = -9, print = [0, 0], struckAt = -9, shove = 0, swell = 0, sway = 0;
-let scrambleAt = -9, bump = 0, whip = 0, thudAt = -9, slamAt = -9, sungAt = -99, drumAt = -9, sing = 0, held = 0, heavy = 0, chop = 0, twist = 0, shots = 0, tierAt = 0, snares = 0, stuckAt = -9, shape = LIGHT, much = [1, 0, 0, 0, 0, 0, 0, 0], plan = '', pageNo = 0, cutBeat = 0, hitAt = new Array(10).fill(-9), taps = [];
+let burst = 0, turnTo = 0, splitTill = -9, kickAt = -9, seed = 0, hushed = 0, cam, eye, yaw = 0.5, high = 0.4, dist = 4, roll = 0, variant = 1, beats = 0;
+// The body on show, how much of each there is, and when it last changed.
+let sets = 0, setAt = -9, print = [0, 0], struckAt = -9, shove = 0, swell = 0, sway = 0;
+let bump = 0, whip = 0, thudAt = -9, slamAt = -9, sungAt = -99, drumAt = -9, sing = 0, held = 0, heavy = 0, chop = 0, twist = 0, shots = 0, tierAt = 0, snares = 0, shape = LIGHT, much = [1, 0, 0, 0, 0, 0, 0, 0], pageNo = 0, cutBeat = 0, hitAt = new Array(10).fill(-9), taps = [];
 // Two glitches can be on at once.
 let glitches = [{ mode: 0, till: -9, seed: 0 }, { mode: 0, till: -9, seed: 0 }];
 // What each step looks like in this song. Kept, so a chorus comes back looking like the chorus.
@@ -339,26 +324,11 @@ function recolour() {
   tint(set[(set.indexOf(inks) + 1) % set.length]);
 }
 
-/** A window onto the page. Unless zoomed it lines up with everything around it, like a lens over the form. `cut`: 0 box, 1 circle, 2 slanted, 3 diamond. */
-const box = (x, y, w, h, kind, shift = 0, zoom = 0, cut = 0) => ({ at: [x, y, w, h], look: zoom ? [zoom, 0, 0, cut] : [1, x, y, cut], kind, shift, off: [0, 0], from: 0 });
-const LAYOUTS = {
-  full: () => [],
-  lens: (a, o) => [box(0, 0, 0.3, 0.3, o(), 1)],
-  circle: (a, o) => [box(0, 0, 0.36, 0.36, o(), 1, 0, 1), box(0, 0, 0.17, 0.17, o(), 2, 0, 1)],
-  slant: (a, o) => [box(-a * 0.22, 0, 0.16, 0.51, o(), 1, 0, 2), box(a * 0.2, 0, 0.26, 0.51, o(), 2, 0, 2)],
-  diamond: (a, o) => [box(0, 0, 0.52, 0, o(), 1, 0, 3)],
-  strips: (a, o) => [0, 2, 4].map(i => box((i + 0.5) / 5 * a - a / 2, 0, a / 10, 0.51, o(), 1 + i / 2 % 2)),
-  rows: (a, o) => [-0.34, 0, 0.34].map((y, i) => box(0, y, a / 2 + 0.01, 0.07, o(), 1 + i % 2)),
-  thirds: (a, o) => [-1, 0, 1].map(i => box(i * a / 3, 0, a / 6 + 0.001, 0.51, o(), i + 1, 1.3)),
-  windows: (a, o) => [[-0.33, 0.24, 0.2, 0.15, 0], [0.3, -0.22, 0.24, 0.17, 1.7], [0.34, 0.27, 0.15, 0.12, 0], [-0.28, -0.25, 0.17, 0.13, 2.2], [0.02, 0.33, 0.11, 0.09, 1.2], [0.02, -0.36, 0.13, 0.08, 0]].map(([x, y, w, h, zoom], i) => box(x * a * way, y, w, h, o(), 1 + i % 3, zoom)),
-  copies: (a, o) => { const k = o(); return Array.from({ length: 6 }, (_, i) => box((-0.36 + i * 0.144) * a * way, 0.3 - i * 0.12, 0.2, 0.14, k, 1 + i % 2, 1.8)); },
-  stairs: (a, o) => [-1.5, -0.5, 0.5, 1.5].map((i, k) => box(i * a / 4, i * 0.17 * way, a / 8 + 0.001, 0.2, o(), 1 + k % 2, 1.7)),
-  cross: (a, o) => [box(0, 0, a / 2 + 0.01, 0.15, o(), 1), box(0, 0, 0.17, 0.51, o(), 2)],
-  target: (a, o) => [box(0, 0, 0.78, 0, o(), 1, 0, 3), box(0, 0, 0.36, 0, o(), 2, 0, 3)],
-  corners: (a, o) => [[-1, 1], [1, -1], [1, 1], [-1, -1]].map(([x, y], i) => box(x * a * 0.36, y * 0.34, a * 0.14, 0.16, o(), 1 + i % 2, 0.7)),
-  half: (a, o) => [box(a / 4, 0, a / 4 + 0.01, 0.51, o(), 1)],
-};
-// When each form, layout and set of prints was last on. What is not a passage heard before gets the one that was away longest.
+/** The page, drawn in one print. */
+const box = (x, y, w, h, kind) => ({ at: [x, y, w, h], kind });
+// Six small views around the form, for when it is too much at once: middle, size, and how far away each one stands.
+const CROWD = [[-0.33, 0.24, 0.2, 0.15, 1.3], [0.3, -0.22, 0.24, 0.17, 1.7], [0.34, 0.27, 0.15, 0.12, 1.5], [-0.28, -0.25, 0.17, 0.13, 2.2], [0.02, 0.36, 0.13, 0.09, 1.6], [0.02, -0.38, 0.15, 0.08, 2]];
+// When each form and set of prints was last on. What is not a passage heard before gets the one that was away longest.
 let seenAt = new Map();
 const freshest = (list, name = x => x) => list.reduce((a, b) => (seenAt.get(name(b)) ?? -1) < (seenAt.get(name(a)) ?? -1) ? b : a);
 const onward = look => look.order[look.next = look.order.indexOf(freshest(look.order, k => 'form' + k))];
@@ -382,6 +352,41 @@ function follow(t) {
   soonest = next ? next.at - t : Infinity;
   worded = t !== null && phrases.length > 0 && (!!p || now - saidAt < 8 || soonest < 4);
 }
+// What the page does to the watcher right now. `gate`: the page as a window: middle, half size, the place of the picture in its middle, and how far away. `lens`: where the picture is magnified.
+// `chorusAt`: when a chorus line was last up. `chorusScene`: what the chorus looks like in this song, for a peek at it. `roseAt`: when it last got louder.
+export let stage = newStage();
+let gate = [0, 0, 9, 9, 0, 0, 1], lens = [0, 0], spotAt = 0, chorusAt = -99, chorusScene = null, peeked = false, keyHit = false, quick = false, songAt = null, pressed = 0, roseAt = -99;
+/** The spot of the form that sounds right now: where the pitch range that was struck last comes closest to the camera. */
+function detail() {
+  const f = new Float32Array(blood.memory.buffer, formAt, FLOATS), k = hitAt.indexOf(Math.max(...hitAt));
+  let best = 0, near = Infinity;
+  for (let i = 0; i < FLOATS; i += 124) { if (Math.floor(Math.floor(f[i + 3]) * 10 / 56) !== k) continue; const d = Math.hypot(f[i] - eye[0], f[i + 1] - eye[1], f[i + 2] - eye[2]); if (d < near) { near = d; best = i; } }
+  return best;
+}
+const onPage = i => { const [x, y, z] = new Float32Array(blood.memory.buffer, formAt + i * 4, 3), at = r => cam[r] * x + cam[r + 4] * y + cam[r + 8] * z + cam[r + 12], w = Math.max(0.1, at(3)), a = W / H; return [Math.max(-0.42 * a, Math.min(0.42 * a, at(0) / w * a / 2)), Math.max(-0.38, Math.min(0.38, at(1) / w / 2))]; };
+/** The windows of this frame, the page itself first. Closing the page takes away, so most acts need nothing on top. */
+function arrange(word, dt, still) {
+  const a = W / H, { name } = stage, age = now - stage.at, [page] = boxes, open = [0, 0, a * 0.62, 0.62, 0, 0, 1], near = (v, to, rate) => v + (to - v) * (1 - Math.exp(-dt * rate));
+  const [x, y] = shape === TUNNEL ? [0, 0] : [0, 1].map(d => aside[d] + lunge[d] * (still ? 0.2 : 1)), away = word.on && Math.abs(word.at[0]) > 0.05 ? -Math.sign(word.at[0]) : way, win = (at, look, kind = page.kind, shift = 0) => ({ at, look, kind, shift }), part = Math.min(1, pressed);
+  if (age === 0) {
+    stage.spot = name === 'look' && said?.key && word.on ? [...word.at] : null;
+    if (name === 'closer') { spotAt = detail(); lens = onPage(spotAt); }
+  }
+  // Looking at a word: it is all there is. Waiting: a lid from above and below that leaves a slit, and for the last moment nothing but the words.
+  const left = stage.due - now, lid = left < 0.1 ? 0 : 0.03 + 0.47 * Math.max(0, Math.min(1, (left - 0.45) / Math.max(0.5, stage.long - 0.45)));
+  const to = name === 'wait' ? [0, y, a * 0.62, lid, 0, y, 1] : name === 'squeeze' ? [x, 0, Math.max(0.3, a / 2 * (1 - part * 0.66)), 0.62, x, 0, 1]
+    : name === 'look' ? stage.spot ? [...stage.spot, 0, 0, ...stage.spot, 1] : [x, y, 0.36, 0.34, x, y, 1] : name === 'alone' ? [away * a * 0.3, !word.on ? gate[1] : word.at[1] > 0 ? -0.27 : 0.27, a / 6, 1 / 6, 0, 0, 3] : open;
+  // It opens in three frames when there was something to wait for, and softly when an act is only over.
+  const rate = name === 'give' || name === 'fooled' ? 45 : name === 'wait' ? 14 : name === 'squeeze' ? 8 : to === open ? 5 : name === 'alone' && age > 0.3 ? 3 : 28;
+  if (gate[2] > a * 0.62) gate = open;
+  gate = gate.map((v, i) => near(v, to[i], still || mild ? Math.min(rate, 6) : rate));
+  const out = [win(gate.slice(0, 4), [gate[6], gate[4], gate[5], 0])];
+  if (name === 'hurt') { const gap = (sets % 2 ? 1 : -1) * 0.15 * Math.max(0, 1 - age / 4) ** 1.5; const up = y + (sets % 3 - 1) * 0.14; out.push(win([0, up, a * 0.7, 0.1], [1, gap, up, 0])); }
+  if (name === 'crowd') CROWD.forEach(([cx, cy, w, h, far], i) => { if (age >= i * 0.07) out.push(win([cx * a * way, cy, w, h], [far, x, y, 0])); });
+  if (name === 'closer') { lens = onPage(spotAt).map((v, i) => near(lens[i], v, 5)); const r = 0.21 * (1 - Math.exp(-age * 14)); out.push(win([...lens, r, r], [Math.max(0.28, 0.5 - age * 0.05), ...lens, 1])); }
+  if (name === 'off') { const at = [x + 0.11 * (sets % 2 ? 1 : -1), y + (sets % 3 - 1) * 0.08]; out.push(win([...at, 0.075, 0.075], [1, at[0] + 0.045, at[1] + 0.02, 4])); }
+  return out;
+}
 let sungLines = new Map(), chorusLag = 0, chorusTill = -9, lineAt = -9, lastLine;
 /** How long ago this chorus line was sung before, 0 when it was not. */
 function refrain(t) {
@@ -398,10 +403,10 @@ function refrain(t) {
   // Only when it had a scene on this step, or nothing would change for long.
   return now < chorusTill && chorusLag && scenes.some(x => x.tier === tier && Math.abs(x.at - now + chorusLag) < 6) ? chorusLag : 0;
 }
-/** A hard cut. Inside a scene only the camera moves on and the form reshapes a bit: same form, same windows, same side. A new scene brings all of it at once, and they come at least 7 s apart unless the music itself changes. A passage heard before gets what it had then. */
+/** A hard cut. Inside a scene only the camera moves on and the form reshapes a bit: same form, same side. A new scene brings all of it at once, and they come at least 7 s apart unless the music itself changes. A passage heard before gets what it had then. */
 function cut(big, then = ago && scenes.filter(x => x.tier === tier && Math.abs(x.at - now + ago) < 1).sort((a, b) => Math.abs(a.at - now + ago) - Math.abs(b.at - now + ago))[0]) {
   const shown = shape;
-  cutAt = scrambleAt = now; // a new scene is enough at once: no stacked glitch on top of it
+  cutAt = now;
   cutBeat = beats;
   snares = 0;
   shots++;
@@ -415,7 +420,7 @@ function cut(big, then = ago && scenes.filter(x => x.tier === tier && Math.abs(x
     fresh = true;
   }
   // A new form starts from next to nothing. The next page of the same one only loses part of it.
-  const anew = fresh || shape !== shown || !plan;
+  const anew = fresh || shape !== shown || !scenes.length;
   if (anew) { setAt = now; if (!then) sets++; }
   scenes.push({ at: now, tier, shots, shape, yaw, variant, sets, inks, again: then ? then.again + 1 : 0 });
   fresh = false;
@@ -434,31 +439,13 @@ function cut(big, then = ago && scenes.filter(x => x.tier === tier && Math.abs(x
   // Dots, pixels and signs get coarser. Only on a cut, since sliding them would shimmer.
   grain = [1.3, 1.05, 0.82, 0.62][Math.min(3, Math.floor(rise * 4))];
   dist = shape === TUNNEL ? 3 : (big ? 0.9 : 1) * (shape === CITY ? 1.7 : shape === MACHINE && tier >= HARD ? 1.25 : shape === WAVE ? 1.3 : shape === BLADE ? 1.2 : 1);
-  const plans = steps()[tier].plans, sheets = steps()[tier].prints;
+  const sheets = steps()[tier].prints;
   print = then?.print ?? (anew ? freshest(sheets, k => 'print' + k) : print);
   seenAt.set('form' + shape, now); seenAt.set('print' + print, now);
-  const [ground, ...inside] = print;
-  let turnOf = sets;
-  // Three layouts at a time, from the simple end of the list to the packed one. A passage heard before keeps the one it had.
-  plan = then?.plan ?? (anew ? freshest(plans) : plan);
-  seenAt.set(plan, now);
-  Object.assign(scenes.at(-1), { plan, print });
-  boxes = [box(0, 0, a / 2 + 0.01, 0.51, ground), ...LAYOUTS[plan](a, () => inside[turnOf++ % inside.length])];
-  // Windows that wait for their turn: the second half of a packed layout, then up to three small extra ones.
-  const many = boxes.length - 1;
-  boxes.forEach((b, i) => { b.need = many > 4 && i > many / 2 ? (i - many / 2) / many : -1; });
-  const seats = seat(band, boxes.slice(1).map(b => b.at[2] * (b.at[3] || b.at[2])));
-  boxes.forEach((b, i) => { b.part = seats[i - 1]; });
-  if (tier > 1 && !mild) [[0.4, 0.36, 0.09, 0.08], [-0.42, -0.1, 0.06, 0.14], [0.16, -0.4, 0.13, 0.05]].forEach(([x, y, w, h], i) => boxes.push({ ...box(x * a * way, y, w, h, inside[turnOf++ % inside.length], 1 + i % 3, 1.5 + i * 0.5), need: 0.35 + i * 0.22 }));
-  // Only small windows get a ground of their own. Big ones take the page's two main colours, as they are or swapped, or the picture becomes a flag.
-  boxes.forEach((b, i) => { if (i && b.at[2] * (b.at[3] || b.at[2]) * 4 / a > 0.05) b.shift = b.shift % 2 ? 4 : 0; });
-  boxes.forEach((b, i) => { b.grown = rise > b.need ? 1 : 0; b.enter = i ? 0.5 + 0.45 * i / boxes.length : 0; });
-  // Windows fly in one after another, from alternate sides, and brake into place.
-  boxes.forEach((b, i) => {
-    if (!i || tier < 2 || calm.checked || !anew) return;
-    b.off[0] = (i % 2 ? -1 : 1) * (0.2 + rule.loud * 0.15);
-    b.from = now + i * 0.03;
-  });
+  Object.assign(scenes.at(-1), { print });
+  // The prints of a set take turns from form to form, but not the big blocks (9): over the whole page they hide the form and flicker.
+  const whole = print.filter(k => k !== 9);
+  boxes = [box(0, 0, a / 2 + 0.01, 0.51, whole[sets % whole.length] ?? print[0])];
   snap = 1;
   snapZoom = rule.loud * 0.07;
   snapRoll = lean * 0.1 * rule.loud;
@@ -501,6 +488,8 @@ const glitch = (slot, mode, long, seed = 0) => { glitches[slot] = { mode, till: 
 function lettering(s) {
   const u = H / 720, line = (x, y, w, h) => g.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
   g.clearRect(0, 0, W, H);
+  // Where everything else has to go away, so do the small numbers.
+  if (['wait', 'look', 'alone', 'fooled'].includes(stage.name)) return;
   g.fillStyle = '#000';
   g.font = `600 ${Math.round(11 * u)}px ui-monospace, Consolas, monospace`;
   g.textBaseline = 'top';
@@ -589,7 +578,7 @@ export function step(dt, ear) {
   }
   // The two loudest looks flash too much for this switch, whatever is taken out of them.
   if (still) s[TIER] = Math.min(s[TIER], LIVE);
-  if (mild !== gentle) { gentle = mild; tier = Math.min(tier, steps().length - 1); looks = []; scenes = []; sungLines.clear(); tints = []; left = []; ago = 0; cutAt = -9; }
+  if (mild !== gentle) { gentle = mild; stage = newStage(); chorusScene = null; tier = Math.min(tier, steps().length - 1); looks = []; scenes = []; sungLines.clear(); tints = []; left = []; ago = 0; cutAt = -9; }
   // How hard the whole song drives says how high it can go, on the line from 1, the start of CALM, to 8, the end of PEAK. The exact intensity goes with it.
   // Songs that only get to LIVE are there where others are HARD, mild ones only at their very top.
   const roof = mild ? 4 : 4 + 4 * Math.min(1, Math.max(0, (drive - 0.46) / 0.17));
@@ -612,7 +601,7 @@ export function step(dt, ear) {
   ago = refrain(songClock()) || ago; // but a chorus always looks like itself
   const build = s[BUILD] * Math.max(0, Math.min(1, (played - 6) / 3));
   // A long silence means a new song, which gets a new set of looks.
-  if (silent > 2.5 && silent - dt <= 2.5) { looks = tier ? [] : [looks[0]]; seenAt = new Map(); sungLines.clear(); scenes = []; tints = []; left = []; ago = 0; memory = newMemory(); if (!looks[tier]) reshape(s); }
+  if (silent > 2.5 && silent - dt <= 2.5) { looks = tier ? [] : [looks[0]]; seenAt = new Map(); sungLines.clear(); scenes = []; tints = []; left = []; ago = 0; stage = newStage(); chorusScene = null; chorusAt = -99; memory = newMemory(); if (!looks[tier]) reshape(s); }
   // Songs wobble between two steps, so a step down waits a second. A step up shows at once, or it would come after the music.
   if (s[TIER] === tier) tierAt = now;
   const changed = s[TIER] !== tier && (s[DROP] || now - tierAt > (s[TIER] > tier ? 0.1 : 1));
@@ -651,6 +640,7 @@ export function step(dt, ear) {
   if (s[WEIGHT] > 0.6 && now - slamAt > 0.63) slamAt = now;
   // Every kick squashes the form, after a stretch if it was expected, and every snare whips it to one side and back. Movement, not light.
   // Fast kicks push the camera less each, or it would only shake.
+  const unkicked = now - thudAt;
   if (own && s[KICK]) { shove = 0.6 * Math.min(1, (now - thudAt) * 4) * Math.min(1, s[WEIGHT] * 4); kickAt = now; }
   if (s[KICK]) thudAt = now;
   bump = Math.max(bump * Math.exp(-dt * 15), now - thudAt < 0.1 ? Math.min(1, s[WEIGHT] * 4) : 0);
@@ -663,25 +653,52 @@ export function step(dt, ear) {
   twist = ease(twist, Math.max(-1, Math.min(1, s[BENT] * 3)) * sing, 9);
   const push = power => { rush = Math.max(rush, power * rule.rush * duck * (still ? 0.3 : 1)); };
   // A pick only counts as guitar while no drum could have been mistaken for it.
-  listen(band, { voice: s[VOICE], kick: s[KICK] ? Math.max(0.3, Math.min(1, s[WEIGHT] * 4)) : 0, snare: s[SNARE] ? (own ? 0.4 + s[SNARE] * 0.6 : 1) : 0, hat: s[HAT] ? (own ? 0.4 + s[HAT] * 0.6 : 1) : 0, guitar: own ? s[STRUCK] && 0.3 + s[STRUCK] * 0.7 : s[STROKE] ? Math.max(0.6, s[BREAK]) : s[RIFF] && now - drumAt > 0.05 ? 0.6 : 0, bass: own ? s[LOWS] : s[BASS], pitch: s[SHIFT] }, s[BPM] ? s[PHASE] : null, dt);
+  listen(band, { voice: s[VOICE], kick: s[KICK] ? Math.max(0.3, Math.min(1, s[WEIGHT] * 4)) : 0, snare: s[SNARE] ? 1 : 0, guitar: own ? s[STRUCK] && 0.3 + s[STRUCK] * 0.7 : s[STROKE] ? Math.max(0.6, s[BREAK]) : s[RIFF] && now - drumAt > 0.05 ? 0.6 : 0 }, s[BPM] ? s[PHASE] : null, dt);
   // No need to guess the next hit when it is known.
   if (own) band.windup = ahead(own);
+  // What the watcher is made to feel now. Winding the song back or on starts over.
+  const t = songClock(), first = opened && !!said.chorus && now - chorusAt > 6, chorus = t === null || said?.chorus || now - chorusAt < 6 ? undefined : phrases.find(q => q.at > t && q.chorus && !q.nth);
+  if (t !== null && songAt !== null && Math.abs(t - songAt) > 1) { Object.assign(stage, { name: 'breathe', at: now }); peeked = false; }
+  songAt = t;
+  if (changed && tier > came) roseAt = now;
+  // It seems to build up for a while after it got louder too, and walls that close in after the release would be the wrong way round.
+  const press = Math.max(now - roseAt > 5 ? build : 0, !soft && s[VOICE] > 0.3 && s[STRAIN] > 0.85 && held > 0.7 ? 0.75 : 0), verse = opened && !said.chorus && now - chorusAt < 6 && tier < HARD, lone = now - drumAt > 1.5 && s[VOICE] < 0.3 && band.lead === 'guitar';
+  pressed = ease(pressed, press, 6);
+  // A known chorus decides what is waited for. Otherwise it is the drums coming in.
+  const near = chorus && chorus.at - t < 3.2;
+  choose(stage, {
+    tier, mild, calm: still, first, opened, turned, press, drop: s[DROP] && !soft, gap: s[GAP] || s[HUSH], drum: s[KICK] || s[SNARE], fill: quick, key: keyHit && !said?.chorus && !!said?.big && said.out - t > 0.8, gone: !said,
+    due: near ? chorus.at - t : own && !mild && tier ? returns(own) : Infinity, back: (s[SCENE] === 2 || (s[KICK] && unkicked > 2.5 && ['wait', 'alone'].includes(stage.name))) && !near, left: s[SCENE] === 3 || verse, hit: slamAt === now || s[CRASH], enters: s[PHRASE] && rested > 6,
+    holds: held > 0.35 && now - drumAt > 1, solo: lone, quiet: !mild && !said && now - movedAt > 1 && now - cutAt > 3, wounded: stage.log.some(x => x.name === 'hurt' && x.at > setAt),
+    known: !!ago, again: ago && stage.log.find(x => x.tier === tier && x.at + ago > now - dt && x.at + ago <= now && !['wait', 'give', 'fooled', 'after'].includes(x.name))?.name,
+  }, now);
+  quick = false;
+  if (stage.name === 'give' && stage.at === now) roseAt = now;
+  if (said?.chorus) chorusAt = now;
+  const acted = stage.at === now ? stage.name : '';
+  if (acted === 'wait') peeked = false;
+  // The slit shows what is really coming: the chorus as it was the last time. The colours are kept for when it opens.
+  if (stage.name === 'wait' && chorus && chorusScene && !peeked && chorus.at - t < 0.5) {
+    const kept = [cutAt, setAt];
+    cut(false, { ...chorusScene, inks });
+    scenes.pop();
+    [cutAt, setAt] = kept;
+    peeked = true;
+  }
   const back = hushed && !s[HUSH] && !mild, was = [yaw, high, roll], cutWas = cutAt;
   hushed = s[HUSH];
   if (s[DROP] && !soft) {
-    // Only music above HARD shatters, flashes and freezes. A milder one opens up and changes scene.
+    // Only music above HARD shatters. A milder one opens up and changes scene.
     // The top step fills the screen, so there the drop is size and movement only.
     const hard = tier >= HARD, breaks = tier > HARD && tier < 7;
     dropAt = now; burst = rule.burst; seed++;
-    if (breaks) { splitTill = now + 0.13; frozenTill = now + 0.3; }
-    flip = still || !breaks ? 0 : 1;
+    if (breaks && !still) splitTill = now + 0.13;
     inksAt = -9;
     if (now - setAt > 4 || tier !== came) reshape(s, !climbs); else meet(s);
     if (climbs) tint(kept); else recolour();
     cut(hard);
     push(hard ? 2 : 1);
-    if (!still && breaks) glitch(0, 5, 0.25);
-  } else if (changed && !mild && tier && came && Math.abs(tier - came) < 2 && now - setAt < 7) {
+  } else if (changed && !mild && tier && came && ((Math.abs(tier - came) < 2 && now - setAt < 7) || ['wait', 'give', 'after'].includes(stage.name))) {
     // One step louder or softer soon after a new scene is still the same scene: it only gets more or less intense.
     meet(s);
   } else if (changed && !(mild && tier && now - cutAt < 6)) {
@@ -705,23 +722,12 @@ export function step(dt, ear) {
   } else if (!s[HUSH]) {
     // As hard as it really landed, so something soft mistaken for a drum hardly shows.
     if (s[WEIGHT]) push(Math.min(1, s[WEIGHT] * 4));
-    // Loud music stacks two glitches: slot 0 for snare, chord and fill, slot 1 for kick, big hit and the eighth bar.
-    // Never on hats: eight a second is what made this unwatchable.
-    const long = 0.05 + rule.loud * 0.025, broken = !still && !soft, loud = broken && tier >= HARD && tier < 7; // the top step fills the screen, so a stacked glitch there would be one big flash
-    // A stack at most every 1.2 s, since more than three big flashes a second can trigger seizures. A big drum goes first.
-    const stack = loud && now - scrambleAt > (tier >= MOST && shape !== TUNNEL ? 1.2 : tier > HARD ? 2.2 : 5 - rise * 2.8);
-    if (stack && s[WEIGHT] > 0.6) { glitch(1, tier >= MOST ? 11 : 2, 0.1); if (tier >= MOST) burst = Math.max(burst, 0.2); scrambleAt = now; }
-    else if (stack && s[KICK]) { glitch(1, 2, long * 0.7, beats % 7); scrambleAt = now; }
-    if (stack && s[CHORD]) { glitch(0, 9, long); scrambleAt = now; }
-    if (s[SNARE]) { snares++; if (!own) push(0.8); if (broken && now - cutAt > 0.4 && now - slicedAt > 0.45) { glitch(0, 1, long * 0.8, snares); slicedAt = now; } }
-    if (loud && s[BEAT] && beats % 32 === 31 && s[BPM]) glitch(1, 4, 60 / s[BPM]);
+    if (s[SNARE]) { snares++; if (!own) push(0.8); }
     if (s[STROKE]) push(s[BREAK]);
     const shade = ago && tints.findLast(x => x.at <= now - ago);
-    if (!ago) { if (s[MOVED] || (s[CHORD] && rested > 8)) recolour(); }
+    if (stage.name === 'wait') ; else if (!ago) { if (s[MOVED] || (s[CHORD] && rested > 8)) recolour(); }
     else if (shade && shade.tier === tier && shade.inks !== inks && now - inksAt >= (still ? 4 : 2)) tint(shade.inks);
-    // A fast fill: the picture sticks. Not again for a while, or fast drumming would keep it stuck.
-    if (s[KICK] || s[SNARE]) taps = [...taps.filter(t => now - t < 0.6), now];
-    if (broken && taps.length >= (own ? 8 : 5) && now - stuckAt > (loud ? 3 : 6)) { glitch(0, 7, 0.2); if (loud) glitch(1, 10, 0.2); stuckAt = now; }
+    if (s[KICK] || s[SNARE]) { taps = [...taps.filter(t => now - t < 0.6), now]; quick = taps.length >= (own ? 8 : 5); }
     // Without guitars the beat turns the form.
     if (s[STRUCK]) turnTo += s[STRUCK] * (0.16 + rule.loud * 0.07) * (mild ? 2 : 1);
     if (s[BEAT]) { beats++; if (now - struckAt > 2) turnTo += 0.15 + rule.loud * 0.1; if (beats % 4 === 0) lamps.BAR = now; }
@@ -729,26 +735,37 @@ export function step(dt, ear) {
     // In louder music the drums turn them as well: a big hit a bar or more after the last page, or enough bars.
     // Quiet music leaves it to the singer, until nobody has sung for 8 s. Without a beat, half a second counts as one.
     const slow = still ? 2 : 1, since = now - cutAt, led = rested < 8, wait = mild ? 14 : led ? (tier > HARD ? 6 : tier === HARD ? 8 : 10) : rule.beats * 0.5 * slow + 1.5, late = since > wait + 2 || (since > wait && s[WEIGHT] > 0.2);
-    // The drums change scenes too: a fill lands on the next page, and when the kick leaves the page empties to the bare form.
+    // The drums change scenes too: a fill lands on the next page, and so does the kick when it leaves.
     const bars = s[BEAT] && beats - cutBeat >= rule.beats * slow, big = (s[WEIGHT] > 0.6 || s[CRASH]) && beats - cutBeat >= 4 * slow;
     // In a passage heard before, the pages turn where they did then, on the nearest hit.
     // At the first words of a chorus that is back, the scene they were sung in counts too, even if it had begun before them.
-    const due = ago && (scenes.find(x => x.tier === tier && x.at + ago > cutAt + 0.5 && x.at + ago <= now + 0.07) ?? (ago === chorusLag && now - lineAt < 2 && !scenes.at(-1).again ? scenes.findLast(x => x.tier === tier && x.at + ago <= now && x.at + ago > now - 8) : undefined)), landed = due && (s[KICK] || s[SNARE] || s[BEAT] || now - ago - due.at > 0.1);
-    const turns = worded && !opened && !landed && !s[SCENE] && soonest < 2.5 ? false : ago ? landed || opened || s[SCENE] || late : s[PHRASE] || s[SCENE] || (!soft && since > 3 && (bars || big)) || (!led && (bars || (soft && s[CHORD] && since > 5))) || late;
+    const due = peeked && opened && said.chorus ? chorusScene : ago && (scenes.find(x => x.tier === tier && x.at + ago > cutAt + 0.5 && x.at + ago <= now + 0.07) ?? (ago === chorusLag && now - lineAt < 2 && !scenes.at(-1).again ? scenes.findLast(x => x.tier === tier && x.at + ago <= now && x.at + ago > now - 8) : undefined)), landed = due && (s[KICK] || s[SNARE] || s[BEAT] || now - ago - due.at > 0.1);
+    // Nothing turns behind a closed page: what comes is what was waited for.
+    const turns = stage.name === 'wait' ? false : worded && !opened && !landed && !s[SCENE] && soonest < 2.5 ? false : ago ? landed || opened || s[SCENE] || late : s[PHRASE] || s[SCENE] || (!soft && since > 3 && (bars || big)) || (!led && (bars || (soft && s[CHORD] && since > 5))) || late;
     if (since > (mild ? (opened ? 3 : 6) : opened ? 1.4 : worded ? 3 : 1.5) * slow && turns) {
       cutBeat = beats;
       pageNo++;
-      if (!due && ((turned && now - setAt > 4) || (pageNo >= rule.pages && now - setAt > (worded ? 16 : 7)) || (s[PHRASE] && rested > 6))) { reshape(s, true); if (turned) recolour(); if (loud && tier > HARD) { frozenTill = now + 0.1; seed++; } }
+      if (!due && ((turned && now - setAt > 4) || (pageNo >= rule.pages && now - setAt > (worded ? 16 : 7)) || (s[PHRASE] && rested > 6))) { reshape(s, true); if (turned) recolour(); }
+      // Seen through the slit already, but this is where it comes in, with the same turn of the camera as the last time.
+      if (peeked && opened && said.chorus) fresh = true;
       cut(false, due || undefined);
-      if (s[SCENE] === 3 || due?.bare) { boxes.length = 1; scenes.at(-1).bare = true; }
     }
   }
   // A drop, or the way up into the hard steps, is what the music was building to, so it is there in full. Silence has nothing to fill, and out of it the form gathers instead.
   if (cutAt === now && ((s[DROP] && !soft) || !tier || !came || tier === 7 || (changed && tier > came && tier >= HARD))) { filled = fill = 1; wipeAt = -9; }
+  // What was held back is there whole, and hits.
+  if (stage.name === 'give') {
+    if (acted && stage.held && now - cutAt > 0.5) { reshape(s, true); recolour(); cut(false); }
+    filled = fill = 1;
+    wipeAt = -9;
+    if (acted && stage.held) { push(1.5); if (!soft && !still) burst = Math.max(burst, 0.3 + rule.burst * 0.2); }
+    if (said?.chorus && cutAt > stage.at - 0.1) chorusScene ??= scenes.at(-1);
+    if (acted) peeked = false;
+  }
+  if (acted === 'hurt') { glitch(0, 9, 0.1, beats % 7); if (tier >= HARD) glitch(1, 2, 0.1, beats % 5); }
   const takes = FILLS[tier] * (mild ? 2.6 : 1);
   scored += 2.6 / takes * (s[KICK] || s[SNARE] ? 0.06 : s[CHORD] || s[PHRASE] || s[STROKE] ? 0.05 : s[BEAT] || s[NOTE] ? 0.03 : 0);
   fill = Math.max(fill, filling(filled, (now - filledAt) / takes, scored));
-  for (const b of boxes) if (b.enter > 0 && fill >= b.enter) { b.enter = 0; b.from = Math.max(b.from, now); }
   // A mild song's camera glides to its next place instead of jumping there.
   if (mild && cutAt !== cutWas) { glide = glide.map((g, i) => g + was[i] - [yaw, high, roll][i]); snap = 0; }
   glide = glide.map(g => mild ? g * Math.exp(-dt * 1.4) : 0);
@@ -757,6 +774,7 @@ export function step(dt, ear) {
   // The form makes room for the words and goes the way they come in. The big word of a line lands on it.
   const keys = said?.key ? said.times.filter((x, i) => said.key[i] && x <= songClock()).length : 0, lands = keys && !keyed, { move: enters = 0, dir = 1 } = said?.part ?? {};
   keyed = keys;
+  keyHit = !!lands;
   if (spoken) { spoke = Math.max(spoke, 0.5); lunge = enters === 1 ? [dir * 0.07, 0] : enters === 2 ? [0, dir * 0.06] : enters === 7 ? [0, -0.06] : lunge; }
   if (lands) { spoke = 1; if (!soft && !still && now - dropAt > 0.5) burst = Math.max(burst, 0.2); }
   const room = shape === TUNNEL ? 0 : shape === CITY || shape === WAVE ? 0.4 : 1, clear = word.on ? [[0, 0.5, 0.26 * W / H], [1, 0.5, 0.13]].map(([i, much, most]) => Math.max(-most, Math.min(most, -word.at[i] * much)) * room) : now - saidAt > 1.5 ? [0, 0] : aside;
@@ -767,8 +785,7 @@ export function step(dt, ear) {
   if (build > 0.6) lamps.BUILD = now;
   // Where no drums play, the strokes push the camera too.
   if (s[RIFF] && (!own || now - drumAt > 2)) push(0.5);
-  burst = ease(burst, 0, now - dropAt < 0.12 ? 0 : 4);
-  flip = now - dropAt < 0.1 ? flip : 0;
+  burst = ease(burst, 0, now - dropAt < 0.12 ? 0 : stage.name === 'after' ? 1 : 4);
   const since = now - kickAt, punch = (still ? 0.3 : shape === CITY || shape === MACHINE ? 0.6 : 1) * rule.punch * (duck * 0.6 * Math.max(Math.exp(-since * 9) * shove, own ? 0 : Math.min(1, heavy * 4)) + heavy * 0.8 + chop * 0.4);
   // The last part of the beat before a page turn winds up: the camera draws back and speeds up into the cut.
   const next = rested > 8 && s[BPM] && beats - cutBeat + 1 >= rule.beats * (still ? 2 : 1) ? Math.max(0, (s[PHASE] - 0.55) / 0.45) ** 2 : 0;
@@ -784,9 +801,6 @@ export function step(dt, ear) {
   yaw += dt * rule.spin * (speed - rush * 0.7) * (own ? 0.5 + s[STAYS] : 1) * way * (mild ? 1 : moves ? 3 : 0.25);
   turn += (turnTo - turn) * (1 - Math.exp(-dt * 10));
   snap *= Math.exp(-dt * (snap > 0.4 ? 16 : 5));
-  // A little slack, or a window right on its mark would blink.
-  for (const b of boxes) if (b.need >= 0) b.grown = ease(b.grown, rise > b.need - (b.grown > 0.5 ? 0.12 : 0) ? 1 : 0, 14);
-  for (const b of boxes) if (now >= b.from) b.off = b.off.map(v => v * Math.exp(-dt * (Math.abs(v) > 0.12 ? 16 : 5)));
   // Hard bodies snap into each other in a few frames, soft ones grow.
   const goal = soft ? 2.5 : 22, [other, most] = rule.mix?.[shape] ?? [-1, 0], share = most * (0.2 + rise * 1.1);
   much = much.map((m, i) => { const to = i === shape ? 1 - share : i === other ? share : 0; return Math.abs(m - to) < 0.02 ? to : ease(m, to, goal); });
@@ -823,7 +837,7 @@ export function step(dt, ear) {
   // In the tunnel one pitch range is a whole slice of the screen, so it must not flash.
   gl.uniform1fv(solid.u('hits'), struck.map(h => h * duck * (1 + s[BREAK] * 0.4) * (shape === TUNNEL ? 0.45 : 1)));
   gl.uniform4f(solid.u('voice'), (levels[32] - Math.max(heavy * heavy, chop * 0.5) * (0.3 + rule.loud * 0.15)) * bend - (bump * 0.3 - band.windup[0] * 0.12) * jolt, (twist + held * 1.3 * way) * bend + whip * 0.35 * jolt, sing * 0.6 + held * 0.8, Math.max(0, s[STRAIN] - 0.55) * 2 * sing * bend);
-  gl.uniform1f(solid.u('fill'), fill);
+  gl.uniform1f(solid.u('fill'), stage.name === 'fooled' ? 0 : fill);
   gl.uniform1i(solid.u('inside'), shape === TUNNEL ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, VERTS);
   gl.disable(gl.DEPTH_TEST);
@@ -866,26 +880,20 @@ export function step(dt, ear) {
   gl.uniform3fv(page.u('ink'), mild || rise > 0.45 || tier < 1 ? inks : [...inks.slice(0, 9), ...inks.slice(3, 6)]);
   gl.uniform1f(page.u('grain'), grain);
   gl.uniform2f(page.u('pluck'), pluck * (still ? 0.4 : 1), now * 38 % 6.2832);
-  gl.uniform1f(page.u('frame'), 0.002 + rise * 0.009);
-  gl.uniform2f(page.u('echo'), tier > 1 && shape !== TUNNEL ? Math.max(0, Math.min(1, (rise - 0.3) * 4)) : 0, tier > 1 && shape !== TUNNEL ? Math.max(0, Math.min(1, (rise - 0.65) * 4)) : 0);
-  // Each window moves with the part it follows, and shuts along its shorter side when that part stops. One that spans the page keeps spanning it. The page itself stays put.
-  const play = (still ? 0.3 : 1) * rule.play;
-  const seen = boxes.map(b => {
-    const [x, y, w, h] = b.part ? move(band, b.part) : [0, 0, 1, 1], shown = b.need >= 0 ? (b.grown < 0.02 ? 0 : b.grown) : 1, open = (b.part ? band.open[b.part] : 1) * (b.enter > 0 ? 0 : shown), dx = b.off[0] + x * play, dy = b.off[1] + y * play, tall = b.at[3] > b.at[2], wide = b.at[2] > W / H / 2, high = b.at[3] > 0.5 && b.look[3] !== 3, round = b.look[3] === 1 || b.look[3] === 3;
-    return { box: [b.at[0] + dx, b.at[1] + dy, b.at[2] * (wide ? 1.2 : 1 + (w - 1) * play) * (tall || round ? open : 1), b.at[3] * (high ? 1.2 : 1 + (h - 1) * play) * (tall && !round ? 1 : open)], look: b.look[0] === 1 ? [1, b.look[1] + dx, b.look[2] + dy, b.look[3]] : b.look };
-  });
-  gl.uniform4fv(page.u('box'), seen.flatMap(b => b.box));
+  gl.uniform1f(page.u('frame'), 0.004 + rise * 0.005);
+  const linger = stage.name === 'after' ? 1 - (now - stage.at) / 3.5 : 0;
+  gl.uniform2f(page.u('echo'), tier > 1 && shape !== TUNNEL ? Math.max(linger, Math.min(1, (rise - 0.3) * 4)) : 0, tier > 1 && shape !== TUNNEL ? Math.max(linger, Math.min(1, (rise - 0.65) * 4)) : 0);
+  const seen = arrange(word, dt, still);
+  gl.uniform4fv(page.u('box'), seen.flatMap(b => b.at));
   gl.uniform4fv(page.u('look'), seen.flatMap(b => b.look));
-  gl.uniform1fv(page.u('kind'), boxes.map(b => b.kind));
-  gl.uniform1fv(page.u('shift'), boxes.map(b => b.shift));
-  gl.uniform1i(page.u('boxes'), boxes.length);
+  gl.uniform1fv(page.u('kind'), seen.map(b => b.kind));
+  gl.uniform1fv(page.u('shift'), seen.map(b => b.shift));
+  gl.uniform1i(page.u('boxes'), seen.length);
   gl.uniform1f(page.u('tick'), Math.floor(now * 14) % 997);
   gl.uniform1f(page.u('seed'), seed % 97);
   gl.uniform1f(page.u('force'), rule.force * duck * (0.6 + heavy * 0.8));
-  gl.uniform2fv(page.u('glitch'), glitches.flatMap(x => [now < x.till && !(word.on && x.mode === 10) ? x.mode : 0, x.seed]));
-  gl.uniform1f(page.u('frozen'), now < frozenTill && !word.on ? 0.45 : 0);
+  gl.uniform2fv(page.u('glitch'), glitches.flatMap(x => [now < x.till ? x.mode : 0, x.seed]));
   gl.uniform1f(page.u('wipe'), Math.max(0, 1 - (now - wipeAt) / WIPE) ** 0.7);
-  gl.uniform1f(page.u('melt'), build > 0.6 ? Math.floor(build * 8) / 8 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -894,7 +902,6 @@ export function step(dt, ear) {
   bind(1, typeTex, show, 'type');
   if (now - letterAt > 0.07 || letterAt < 0) { letterAt = now; lettering(s); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, type); }
   gl.uniform1f(show.u('split'), !still && now < splitTill ? 0.012 : 0);
-  gl.uniform1f(show.u('flip'), flip);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   drawing = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   drawnAt = performance.now();
@@ -902,6 +909,7 @@ export function step(dt, ear) {
   canvas.dataset.form = NAMES[shape];
   canvas.dataset.step = tier;
   canvas.dataset.fill = fill.toFixed(2);
+  canvas.dataset.act = stage.name;
 }
 
 let idle;

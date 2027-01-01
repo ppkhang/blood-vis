@@ -66,7 +66,8 @@ The speech model only knows Japanese. If no lyrics are found, only the Japanese 
 | `vis.blood` | Listens to the music |
 | `form.blood` | Shapes the 3D form |
 | `vis_tests.blood`, `form_tests.blood` | Tests, run by every build |
-| `web/form.js` | Scenes, layouts, colours and glitches |
+| `web/form.js` | The form, scenes, colours and glitches |
+| `web/acts.js` | What the page does to whoever watches: makes them wait, gives it all at once, leaves them alone... |
 | `web/sound.js`, `web/tube.js` | Where the sound comes from, YouTube |
 | `web/parts.js`, `web/split.js` | Splits a song file into drums, bass, voice and the rest, and keeps what was heard in each |
 | `web/hear.js` | Finds the kicks, snares, hats, crashes, bass notes and strokes in the single tracks |

@@ -626,22 +626,39 @@ export async function scenes(song) {
   return found.join(', ');
 }
 
-/** Plays the band a drum loop without any sound: does it learn the pattern, close a part that stops, and step back for the singer? */
+/** Plays the band a drum loop without any sound: does it learn the pattern, and who leads? */
 export async function band() {
-  const { newBand, listen, move, seat } = await import('./band.js'), b = newBand(), dt = 1 / 60, beat = 60 / 160, kicks = [0, 3, 7, 10], snares = [4, 12];
-  let early = 0, count = 0, wrong = 0, last = -1, wide;
-  const out = {};
+  const { newBand, listen } = await import('./band.js'), b = newBand(), dt = 1 / 60, beat = 60 / 160, kicks = [0, 3, 7, 10], snares = [4, 12], leads = [];
+  let early = 0, count = 0, wrong = 0, last = -1;
   for (let i = 0; i * dt < 27; i++) {
-    const t = i * dt, at = t / beat * 4, step = Math.floor(at), on = step !== last, bar = step / 16, sings = t > 20, gone = t > 12;
+    const t = i * dt, at = t / beat * 4, step = Math.floor(at), on = step !== last, bar = step / 16, gone = t > 12;
     last = step;
     const kick = on && !gone && kicks.includes(step % 16) ? 1 : 0;
     if (kick && bar > 4) { count++; if (b.windup[0] > 0.5) early++; }
     if (b.windup[0] > 0.5 && bar > 4 && !gone && !kicks.includes((step + (on ? 0 : 1)) % 16)) wrong++;
-    listen(b, { kick, snare: on && snares.includes(step % 16) ? 1 : 0, hat: 0, guitar: 0, bass: 0.4, voice: sings ? 0.9 : 0, pitch: 0 }, t / beat % 1, dt);
-    if (i === 600) { out.kickOpen = b.open.kick; wide = move(b, 'bass')[2]; out.noVoiceSeat = !seat(b, [1, 1, 1, 1]).includes('voice'); }
-    if (i === 1000) out.kickShut = b.open.kick;
+    listen(b, { kick, snare: on && snares.includes(step % 16) ? 1 : 0, guitar: on && t > 12 && t < 20 && step % 4 === 0 ? 0.6 : 0, voice: t > 20 ? 0.9 : 0 }, t / beat % 1, dt);
+    if (b.lead !== leads.at(-1)) leads.push(b.lead);
   }
-  return { expectedKicks: early + ' of ' + count, wrongFrames: wrong, ...out, leader: b.lead, stepsBack: move(b, 'bass')[2] < wide, voiceGetsBiggest: seat(b, [1, 3, 2])[1] === 'voice' };
+  return { expectedKicks: early + ' of ' + count, wrongFrames: wrong, leads: leads.join(' > ') };
+}
+
+/** What the page does to the watcher, told as plain facts without any sound. All should be true. */
+export async function acts() {
+  const { newStage, choose, returns } = await import('./acts.js'), { WIDE } = await import('./parts.js'), dt = 1 / 60;
+  // A split song with kicks at these seconds, heard at 5 s.
+  const comes = (...kicks) => { const heard = new Float32Array(WIDE.length * 900); for (const k of kicks) heard[Math.round(k * 60) * WIDE.length] = 1; return returns({ heard, last: 300 }); };
+  // `facts` gives what differs from a quiet moment of a loud song at second `t`.
+  const play = (secs, facts, base = {}) => { const s = newStage(), seen = []; for (let i = 0; i * dt < secs; i++) { const t = i * dt; choose(s, { tier: 4, press: 0, due: Infinity, ...base, ...facts(t, v => Math.abs(t - v) < dt / 2) }, t); if (s.name !== seen.at(-1)?.[0]) seen.push([s.name, +t.toFixed(2)]); } return seen; };
+  const names = a => a.map(x => x[0]).join(' '), chorus = (t, on) => ({ due: t < 10 ? 10 - t : Infinity, first: on(10) });
+  const held = play(20, chorus), late = play(20, t => ({ due: t < 9 ? 10 - t : Infinity })), fake = play(20, (t, on) => ({ ...chorus(t, on), gap: t > 9 && t < 9.5, drum: on(9.8) })), busy = play(60, t => ({ fill: true, key: true, hit: Math.round(t * 60) % 40 === 0, drum: true, solo: true }));
+  const small = play(20, (t, on) => ({ left: on(6), ...chorus(t, on) })), shy = play(20, (t, on) => ({ ...chorus(t, on), gap: t > 9 && t < 9.5 }), { mild: true }), once = play(40, (t, on) => ({ back: on(10) || on(12) || on(14), drop: on(13) }));
+  return {
+    waits: names(held) === 'breathe wait give after breathe' && held[1][1] < 7.5 && held[2][1] === 10, opensAlone: names(late) === 'breathe wait breathe', songFools: names(fake).startsWith('breathe wait fooled give'),
+    nothingByItself: names(play(60, () => ({}))) === 'breathe', mildIsCalm: !/squeeze|fooled|hurt|crowd/.test(names(play(60, t => ({ fill: true, hit: Math.round(t * 60) % 40 === 0, press: t % 20 > 15 ? 1 : 0, gap: t % 20 > 18 }), { mild: true }))),
+    drumsComeIn: Math.abs(comes(1, 7, 7.4, 7.8, 8.2) - 2) < 0.02 && comes(1, 7, 11) === Infinity && comes(4, 7, 7.4, 7.8, 8.2) === Infinity,
+    aloneThenGive: names(small).startsWith('breathe alone give'), staysShut: names(shy) === 'breathe wait give breathe' && shy[2][1] === 10, oneRelease: names(once).split('give').length <= 2,
+    presses: names(play(8, t => ({ press: t > 3 && t < 5 ? 0.8 : 0 }))) === 'breathe squeeze breathe', rests: busy.filter(([n]) => n === 'breathe').length > 5, crowdIsRare: busy.filter(([n]) => n === 'crowd').length <= 4,
+  };
 }
 
 /** Does the form take a new sound within one burst, and nearly rest until the next? */

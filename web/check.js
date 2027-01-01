@@ -183,6 +183,8 @@ export async function ears() {
     if (bar < 6) { [0, 0.75, 1, 1.25].forEach(b => kick(t + b)); [0.5, 1.5].forEach(b => snare(t + b)); for (let i = 0; i < 8; i++) { if (i % 4 !== 2) (bar % 4 ? want.hat : maybe).push(t + i / 4); bright(t + i / 4, 0.12, 30, 0.15); } }
     else for (let i = 0; i < 20; i++) kick(t + i / 10, 0.7 + 0.3 * rnd()); // ten a second, more than vis.wasm can follow
     if (bar % 4 === 0) { want.crash.push(t); bright(t, 0.3, 2.5, 1.8); } }
+  // Long deep kicks: their ring is not a second hit.
+  for (const t of [21, 21.8, 22.6]) { want.kick.push(t); add(kit, t, 0.7, s => 0.5 * (Math.sin(2 * Math.PI * 45 * s) * Math.exp(-s * 6) + (rnd() - 0.5) * Math.exp(-s * 400))); }
   // A bass that is struck twice, then slides. Chords of four strings, every other one exactly on a kick.
   const notes = []; for (let i = 0; i < 20; i++) { const t = 0.5 + i, f = [41.2, 55, 73.4, 49][i % 4]; notes.push([t, f], [t + 0.5, f * 1.5]); let p = 0; add(low, t, 0.97, s => { const g = s < 0.5 ? f : f * 1.5; p += 2 * Math.PI * g / R; const a = Math.min(1, s * 200, (0.97 - s) * 60); return 0.3 * a * (Math.sin(p) + 0.5 * Math.sin(2 * p) + 0.3 * Math.sin(3 * p)); }); }
   want.bass = notes.map(x => x[0]);

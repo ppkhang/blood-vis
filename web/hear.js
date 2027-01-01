@@ -60,7 +60,9 @@ export function drums([low, body, noise, air], loud) {
   const apart = (list, others, v, less) => { const alone = list.filter(([i]) => !meets(others, i)), usual = alone.length > 3 ? top(Float32Array.from(alone, ([i]) => v(i)), 0.5) : top(Float32Array.from(list, ([i]) => v(i)), 0.9); return list.filter(([i]) => !meets(others, i) || v(i) > usual - less); };
   // A snare rattles on for a while. The click of a kick is over at once, and a hat has no body.
   const rattle = top(noise, 0.97), tail = i => mean(noise, i + 2, i + 6), peak = v => i => Math.max(v[i], v[i + 1], v[i + 2]);
-  const thuds = starts(low, 5, floor(low)), cracks = starts(noise, 6, floor(noise), 5).filter(([i]) => Math.max(body[i], body[i + 1]) - Math.min(body[i - 1], body[i - 2] ?? 0, body[i - 3] ?? 0) > 5 && tail(i) > rattle - 15);
+  // A deep kick swings while it rings. What comes soon after another, far softer and with no click at all, is that and no hit.
+  const click = i => Math.max(...[body, noise, air].map(v => peak(v)(i) - Math.min(v[i - 1], v[i - 2] ?? 0, v[i - 3] ?? 0)));
+  const thuds = starts(low, 5, floor(low)).filter(([i, v], k, all) => !(k && i - all[k - 1][0] <= 12 && v < all[k - 1][1] - 6 && click(i) < 6)), cracks = starts(noise, 6, floor(noise), 5).filter(([i]) => Math.max(body[i], body[i + 1]) - Math.min(body[i - 1], body[i - 2] ?? 0, body[i - 3] ?? 0) > 5 && tail(i) > rattle - 15);
   // A crash is as loud as the loudest and still there a third of a second later.
   const bright = top(air, 0.98), crash = []; // one on a kick also rattles on, but is no snare
   for (const [i, v] of starts(air, 5, Math.max(bright - 5, loud - 38))) if (mean(air, i + 15, i + 30) > v - 11 && mean(air, i - 20, i - 3) < v - 9 && !(i - crash.at(-1)?.[0] < 60)) crash.push([i, 1]);

@@ -404,13 +404,14 @@ A frame counts as crowded when three or more colours each fill at least a tenth 
 
 | | Larping: whole song / old split / now | YOUNG GIRL A | BALALAIKA (no drums) |
 |---|---|---|---|
-| Kicks | 424 / 234 / 534 | 641 / 544 / 901 | 611 / 191 / 1 |
+| Kicks | 424 / 234 / 506 | 641 / 544 / 857 | 611 / 191 / 1 |
 | Snares | 57 / 143 / 134 | 211 / 411 / 531 | 368 / 1 / 5 |
-| Bass notes, strokes of the rest | 476, 495 | 496, 463 | 383, 767 |
+| Bass notes, strokes of the rest | 476, 495 | 495, 465 | 381, 763 |
 
 - On tracks made in `check.js` (`ears()`) it finds all hits and at most 3% are wrong. Real songs have no answer sheet.
 - Strokes fall on a drum as often as chance (19 against 18%, 32 against 33%), so the drums do not leak into them.
-- Splitting Larping took 89 s on the built-in chip, the old version 97 s right after it.
+- The wait grew a little. YOUNG GIRL A on the built-in chip, back to back: new 120 s, old 109 s, new 116 s. Larping 75 s, BALALAIKA 119 s.
+- A deep kick swings while it rings, and 28 and 43 of the kicks were only that. They are out.
 
 Scenes, 60 s each, one run, old against new (one of the two YOUNG GIRL A runs from 60 s is left out of the table: 0.59 big changes a second, 0 of 8 repeats):
 
@@ -422,3 +423,11 @@ Scenes, 60 s each, one run, old against new (one of the two YOUNG GIRL A runs fr
 | BALALAIKA from 60 s | 6 to 5 | 2 of 7 to 1 of 7 | 0.5, 5.2 to 0.3, 3.6 | 0.05 to 0.04 |
 
 Flashes a second at worst in `film('chorus')`: 6.5 and 5.5, 4.5 to 7.5 before. Lyric lines in pieces that run corner to corner: 151 to 56 of 300 made-up ones.
+
+After a review, same day (the table above is from before it):
+
+- Fast drums could freeze the picture up to 10 (Larping) and 15 (YOUNG GIRL A) times a minute, before the new listener 0.4 and 0.8. It now takes eight hits in 0.6 s: 1.2 and 1.6.
+- YOUNG GIRL A from the start, 200 s, old picture against new on the same tracks: 37 of 73 scenes looked like one of the last minute, now 1 of 25. Flashes at worst 9 a second, now 8. That is still over the guideline of 3.
+- A chorus that is sung again brings its scenes back in the same order, known by its words. Tested with made-up lines 72 s apart: 4 scenes came back, 0 of the 13 others repeated. Not tested on real lyrics. Without lyrics only a passage that sounds the same is known again.
+- Frames with three or more big colours, 40 s: YOUNG GIRL A 3.3% in the version before, 18 to 28% with the new scenes, 5, 7 and 0% after the third colour got a thinner band of light. Larping 8.2% before, now 2.2%.
+- Muting one sound at a time proves nothing: two runs with nothing muted differ as much (18.1 and 23.1).

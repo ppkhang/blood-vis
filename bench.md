@@ -518,6 +518,18 @@ Tried and left out: asking for the whole unheard stretch at once, in the mix and
 
 Not solved: the fast English part from 150 to 164 s is still shared out evenly, so a line there can be about a second off.
 
+### Line starts from the singer's pauses (tried, not built in)
+
+Lines nothing was heard of could start where the singer comes back after a pause. Tested on the split voice: lines with known times were hidden, three, five and eight in a row, and placed again. Mean distance from the known start:
+
+| | Shared out evenly | Over the time someone sings | Also starting at pauses |
+|---|---|---|---|
+| GO ON DOLL (15 lines with known starts) | 1.14 s | 1.07 s | 1.09 s |
+| プロポーズ, なとり cover (45) | 0.64 s | 0.53 s | 0.46 s |
+| プロポーズ, the MV (37) | 1.70 s | 1.31 s | 1.26 s |
+
+It helps where the singer breathes between lines. The fast part of GO ON DOLL from 149 to 164 s has three gaps of about 0.1 s, so its lines move by 0.2 s at most, and the one known to be about 0.9 s late gets 0.2 s better. The two other songs are the same song sung twice, which is too little to build on.
+
 ### Lyrics and picture together
 
 The picture used to listen for sung lines by itself and knew nothing of where the words stood. Now a new line turns the page, other turns wait if a line is about to start, a new part of the lyrics brings a new form, and the form moves out of the way of the words and goes along with how they come in.

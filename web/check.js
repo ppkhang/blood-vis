@@ -159,6 +159,17 @@ export async function film(names, each = 14, from = 4, sung = []) {
   return { blink, builds, moves: change, frames: ms.length, msPerFrame: +(total / ms.length).toFixed(1), seen: seen.join(' '), forms: forms.join(' '), change: Math.round(change.reduce((a, b) => a + b, 0) / change.length), flashes: +(change.filter(c => c > 50).length / (change.length / 30)).toFixed(1) };
 }
 
+/** What was heard of a split song must reach the picture once, on any screen, and a track with only leftovers must stay silent. */
+export async function split() {
+  const { put, finish, WIDE, STEP } = await import('./parts.js'), n = 600, wide = WIDE.length, at = slot => WIDE.findIndex(w => w[0] === slot), KICK = 0, LEVEL = 3, VOICE = 25, PHRASE = 10;
+  const made = level => { const heard = new Float32Array(n * wide); for (let i = 30; i < n; i += 30) heard[i * wide + at(KICK)] = 1; return { heard: finish(heard, level, -10), last: -1 }; };
+  const sings = made(Float32Array.from({ length: n }, (_, i) => i % 300 < 60 ? -70 : -14)), play = (song, fps, loud = 1, from = 0) => { let kicks = 0, lines = 0, voice = 0; for (let t = from; t < n * STEP; t += 1 / fps) { const s = new Float32Array(64); s[LEVEL] = loud; put(s, song, t); kicks += s[KICK]; lines += s[PHRASE]; voice = Math.max(voice, s[VOICE]); } return [kicks, lines, voice > 0.3]; };
+  const want = '19,2,true', fast = play(sings, 144), slow = play(sings, 30), none = play(made(new Float32Array(n).fill(-62)), 60), off = play(sings, 60, 0);
+  put(new Float32Array(64).fill(1), sings, 1);
+  const s = new Float32Array(64).fill(1); put(s, sings, 9);
+  return { fast: String(fast) === want, slow: String(slow) === want, leftovers: !none[1] && !none[2], silence: !off[0] && !off[1] && !off[2], jump: s[KICK] === 0, got: [fast, slow, none, off] };
+}
+
 /** The dense mix, loud and quiet: how many of each thing Blood finds, and how many it makes up. */
 export async function dense(volumes = [1, 0.25, 0.05]) {
   return Object.fromEntries(await Promise.all(volumes.map(async volume => {

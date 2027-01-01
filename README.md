@@ -50,8 +50,12 @@ and are about as long as your file, so most covers will have none. To get everyt
 |---|---|---|
 | `web/models/reazon/` | `tokens.txt` and `encoder-`, `decoder-` and `joiner-epoch-99-avg-1.int8.onnx` | [reazonspeech-k2-v2](https://huggingface.co/reazon-research/reazonspeech-k2-v2) |
 | `web/models/lib/` | `ort.webgpu.bundle.min.mjs` and `ort-wasm-simd-threaded.asyncify.wasm` | the `dist` folder of [onnxruntime-web 1.31.1](https://www.npmjs.com/package/onnxruntime-web/v/1.31.1) |
+| `web/models/split/` | `htdemucs_embedded.onnx` (181 MB), saved as `voice-drums.onnx` | [demucs-web-onnx](https://huggingface.co/timcsy/demucs-web-onnx), HTDemucs, MIT |
 
-The model only knows Japanese. If no lyrics are found, only the Japanese words it is sure of are shown.
+With the last one and a browser that has WebGPU, a song file is split into voice and drums before it starts, so the picture follows the real singer
+and the real drums. That takes 20 seconds to 2 minutes, depending on the graphics chip. Press play to skip it. Songs over 10 minutes are not split.
+
+The speech model only knows Japanese. If no lyrics are found, only the Japanese words it is sure of are shown.
 
 ## Files
 
@@ -62,6 +66,7 @@ The model only knows Japanese. If no lyrics are found, only the Japanese words i
 | `vis_tests.blood`, `form_tests.blood` | Tests, run by every build |
 | `web/form.js` | Scenes, layouts, colours and glitches |
 | `web/sound.js`, `web/tube.js` | Where the sound comes from, YouTube |
+| `web/parts.js`, `web/split.js` | Splits a song file into voice and drums and listens to each alone |
 | `web/mild.js` | Scores how hard a whole song file drives before it plays: that sets how high its looks can go, and the mildest songs get a quiet look of their own |
 | `web/look.js`, `web/listen.js`, `web/lines.js`, `web/words.js` | Lyrics: finding them online, reading the song, matching, showing |
 | `bench.md` | Measurements |

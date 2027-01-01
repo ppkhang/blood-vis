@@ -376,3 +376,15 @@ The model is asked twice: what is sung, and, once the lyrics are known, when eac
 - Tried and dropped: only the middle of the stereo picture (57 right down to 39), a wider search without times, and vowels from the plain sound, which picked the right lyrics 45 to 64 % of the time, where guessing gives 50 (measured in another session).
 - Wrong lyrics are still turned down: two songs against another song's lyrics, score 0.
 - Phrases on screen for under 0.3 s: 8 to 1 and 9 to 2 on two songs.
+
+## The split built in (2027-01-01)
+
+Song files only, before the song starts. The singer and the drums are heard alone, 60 times a second, and only those numbers are kept. All on the built-in chip, one run each unless said.
+
+- Wait: Larping 78 s, YOUNG GIRL A 125 s, BALALAIKA 126 s with the lyrics read at the same time. The RX 5500M was not timed with this version (the splitting alone took 18 to 36 s there). Lowest free memory seen 3.2 GB.
+- Kicks found, whole mix and split: Larping 424 and 229, YOUNG GIRL A 641 and 544, BALALAIKA, which has no drums, 611 and 4. Snares 57 and 132, 211 and 404, 368 and 1.
+- The voice is there at 96 to 100 % of the characters the lyric reader timed.
+- The picture, 60 s from second 40, two runs each, usual change and top tenth in percent: Larping 7.1 / 31.9 before, 6.0 / 32.9 with the split. YOUNG GIRL A 15.0 / 33.6 and 15.6 / 35.8. BALALAIKA 0.7 / 3.2 and 0.5 / 2.4, so a song without drums gets calmer.
+- The full precision model that can be downloaded gives the same 19 kicks and 2 snares as the smaller one used here, on 20 s of Larping.
+- `split()`: every hit arrives once at 30 and 144 frames a second, none after a jump, and leftovers do not count as a singer.
+- `film('chorus')`, which does not use the split, flashed 4.5 to 7.5 times in its worst second over six runs. The 4 noted before was a lucky run.

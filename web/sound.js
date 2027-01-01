@@ -2,6 +2,7 @@
 import { tags, keep } from './lines.js';
 import { driveOf } from './mild.js';
 import { lookUp } from './look.js';
+import { takeApart } from './parts.js';
 import { videoIn, search, player } from './tube.js';
 const $ = id => document.getElementById(id);
 let ctx, source, stream;
@@ -42,7 +43,8 @@ export function stop() {
   worker?.postMessage({ forget: true });
   ready?.();
   document.body.classList.remove('reading');
-  song = tube = sound = null;
+  splitting?.abort();
+  song = tube = sound = parts = null;
   setDrive(1);
   tap?.disconnect();
   tap = null;
@@ -65,6 +67,10 @@ function use(node, heard) {
 let fileNode, url, song = null, sound = null;
 /** How hard the song playing drives, 0 to 1, and whether it is so mild that it gets the quiet look. Only known for files, which can be judged as a whole before they play. Anything else counts as 1. */
 export let drive = 1, mild = false;
+/** The drums and the singer of the file that plays, each heard alone beforehand, or null: then form.js goes by the whole mix. */
+export let parts = null;
+export const setParts = p => { parts = p; };
+let splitting;
 export const setDrive = d => { drive = d; mild = d < 0.3; };
 /** The whole file as one channel at 16 kHz, which is what the lyrics model wants. Read once and kept while it plays. */
 function samples(file) {
@@ -96,7 +102,16 @@ async function playFile(file) {
   const x = await samples(file).catch(() => null);
   if (song !== file) return;
   setDrive(x ? driveOf(x) : 1);
-  await readAhead();
+  const end = splitting = new AbortController(), note = $('note');
+  if (!audio.paused) end.abort();
+  // What the lyrics had to say comes back when this is done.
+  let said = '';
+  const ours = () => note.textContent.startsWith('Splitting'), tell = text => { if (song !== file || end.signal.aborted) return; if (!ours()) said = note.textContent; note.textContent = text; };
+  // Once the song plays the picture needs the graphics chip, so pressing play early ends this and the mix has to do.
+  tell('Splitting voice and drums... Press play to start now.');
+  const apart = takeApart(file, end.signal, read => tell(`Splitting voice and drums... ${Math.round(read * 100)}%. Press play to start now.`))
+    .catch(e => { console.warn('Could not split the song:', e); return null; }).then(p => { if (song !== file || splitting !== end) return; if (ours()) note.textContent = said; if (!end.signal.aborted) parts = p; });
+  await Promise.all([readAhead(), apart]);
   if (song === file) document.body.classList.remove('reading');
   if (song !== file || !audio.paused || audio.currentTime) return;
   // Some browsers no longer let a page start sound by itself after a wait.
@@ -244,7 +259,7 @@ async function readAhead() {
     await first;
   } catch (e) { if (mine === song) say(`Lyrics could not read this file: ${e.message}`); }
 }
-$('audio').addEventListener('play', () => document.body.classList.remove('reading'));
+$('audio').addEventListener('play', () => { document.body.classList.remove('reading'); if (song && !parts && splitting) splitting.abort(); });
 $('audio').addEventListener('timeupdate', () => { if (song) worker?.postMessage({ at: $('audio').currentTime, playing: !$('audio').paused }); });
 const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
 

@@ -1,5 +1,6 @@
 // The song picks the form (Blood), the beat cuts between layouts (here).
-import { analyser, lyrics, songTime, mild, drive } from './sound.js';
+import { analyser, lyrics, songTime, mild, drive, parts } from './sound.js';
+import { put } from './parts.js';
 import * as words from './words.js';
 import { newBand, listen, seat, move } from './band.js';
 import { newMemory, remember, recall } from './memory.js';
@@ -523,6 +524,7 @@ export function step(dt, ear) {
   ear?.side.getByteFrequencyData(new Uint8Array(blood.memory.buffer, side2, BINS));
   blood.vis_lead(state, STATE, fine, BINS, side2, BINS, dt);
   const s = new Float32Array(blood.memory.buffer, state, 64).slice();
+  if (parts) put(s, parts, songClock() ?? 0);
   // The two loudest looks flash too much for this switch, whatever is taken out of them.
   if (still) s[TIER] = Math.min(s[TIER], LIVE);
   if (mild !== gentle) { gentle = mild; looks = []; scenes = []; tints = []; left = []; ago = 0; cutAt = -9; }

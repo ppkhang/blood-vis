@@ -88,7 +88,7 @@ export async function film(names, each = 14, from = 4, sung = []) {
   // No names: the song with a build-up and a drop.
   const { step, takeOver, singAlong } = await import('./form.js'), canvas = document.getElementById('c'), song = names === 'chorus' ? await chorusSong(7) : names === 'groove' ? (await grooveSong()).song : names === 'force' ? await forceSong() : names === 'dense' ? (await denseSong(1, each)).song : names === 'sung' ? (await sungSong()).song : names ? await tracks(names, each) : await demoSong();
   const off = new OfflineAudioContext(song.numberOfChannels, song.length, 44100), src = off.createBufferSource(), an = newAnalyser(off), dt = 1 / 60;
-  const sheet = document.createElement('canvas'), g = sheet.getContext('2d'), end = song.duration - 0.1, gl = canvas.getContext('webgl2'), ms = [], seen = [], change = [], turns = [], edge = new Float32Array(576).fill(-1), way = new Int8Array(576), small = new OffscreenCanvas(32, 18).getContext('2d', { willReadFrequently: true }), half = new OffscreenCanvas(256, 144).getContext('2d'), forms = [];
+  const sheet = document.createElement('canvas'), g = sheet.getContext('2d'), end = song.duration - 0.1, gl = canvas.getContext('webgl2'), ms = [], seen = [], change = [], turns = [], fills = [], edge = new Float32Array(576).fill(-1), way = new Int8Array(576), small = new OffscreenCanvas(32, 18).getContext('2d', { willReadFrequently: true }), half = new OffscreenCanvas(256, 144).getContext('2d'), forms = [];
   // Averaged down in two steps, or fine lines count as change.
   half.imageSmoothingQuality = small.imageSmoothingQuality = 'high';
   let old;
@@ -109,6 +109,7 @@ export async function film(names, each = 14, from = 4, sung = []) {
       // Reading a pixel back waits for the graphics card, so the time covers all the work.
       if (i % 20 === 0) { gl.finish(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }
       ms.push(performance.now() - t);
+      fills.push(+canvas.dataset.fill);
       if (canvas.dataset.form !== forms.at(-1)) forms.push(canvas.dataset.form);
       // How much of the picture gets clearly lighter or darker every 1/30 s, in percent.
       if (i % 2 === 0 && i * dt > from) {
@@ -147,12 +148,15 @@ export async function film(names, each = 14, from = 4, sung = []) {
     if (big >= 0 && big !== last) { flips.push(t); last = big; }
   });
   for (const t of flips) { const n = flips.filter(x => x >= t && x < t + 1).length / 2; if (n > blink[0]) blink = [n, +t.toFixed(1)]; }
+  // Each time a scene starts over: how empty, and how many seconds until it was full. 0 if the next one came first.
+  const starts = fills.map((f, i) => i && f < fills[i - 1] ? i : 0).filter(Boolean);
+  const builds = starts.map((i, n) => { const end = starts[n + 1] ?? fills.length, full = fills.slice(i, end).findIndex(f => f > 0.99); return `${(i / 60).toFixed(1)}: ${fills[i]} ${full < 0 ? 0 : (full / 60).toFixed(1)}`; });
   takeOver(false);
   document.getElementById('sheet')?.remove();
   sheet.id = 'sheet';
   sheet.style.cssText = 'position:fixed;inset:0;width:100%;z-index:9';
   document.body.append(sheet);
-  return { blink, moves: change, frames: ms.length, msPerFrame: +(total / ms.length).toFixed(1), seen: seen.join(' '), forms: forms.join(' '), change: Math.round(change.reduce((a, b) => a + b, 0) / change.length), flashes: +(change.filter(c => c > 50).length / (change.length / 30)).toFixed(1) };
+  return { blink, builds, moves: change, frames: ms.length, msPerFrame: +(total / ms.length).toFixed(1), seen: seen.join(' '), forms: forms.join(' '), change: Math.round(change.reduce((a, b) => a + b, 0) / change.length), flashes: +(change.filter(c => c > 50).length / (change.length / 30)).toFixed(1) };
 }
 
 /** The dense mix, loud and quiet: how many of each thing Blood finds, and how many it makes up. */

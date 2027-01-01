@@ -318,7 +318,7 @@ function place({ text, chorus, big, fold = 0, run = [text], nth = 0, lead = fals
 }
 /**
  * Fills `data` for this moment. `phrases` come from lines.js, `t` is where the song is in seconds or null, `hit` how hard a drum
- * lands right now, `held` how long the singer has been on one note, both 0 to 1, `sung` whether anyone sings, `force` how hard they push, 0 to 1. Returns { on, word, chorus }.
+ * lands right now, `held` how long the singer has been on one note, both 0 to 1, `sung` whether anyone sings, `force` how hard they push, 0 to 1. Returns { on, at, word, chorus }, `at` being the middle of the words in page heights.
  */
 export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 1, force = 0.6 }, aspect, calm) {
   const p = t === null ? undefined : phrases.findLast(p => p.at - 0.03 <= t && t < p.out);
@@ -350,7 +350,7 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
   if (top && sung && t < Math.max(top.end, top.p.out) + 0.05) top.end = Math.max(top.end, Math.min(t + 0.15, top.p.out + HOLD));
   cards = cards.filter(c => t < c.end);
   for (const c of cards) draw(c, t, c === top ? held : 0, force, calm);
-  return { on: cards.length > 0, word: cards.at(-1)?.p.text ?? '', chorus: !!cards.at(-1)?.p.chorus };
+  return { on: cards.length > 0, at: [0, 1].map(d => cards.reduce((a, c) => a + c.look.middle[d], 0) / (cards.length || 1)), word: cards.at(-1)?.p.text ?? '', chorus: !!cards.at(-1)?.p.chorus };
 }
 /** When jumping sound `k` leaves, for a phrase that ends at `end`. `loose`: which sound each character belongs to. */
 export function leaves(loose, times, k, end) {

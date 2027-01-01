@@ -517,3 +517,16 @@ The real page shows these times. Only for lyrics without times, so the six other
 Tried and left out: asking for the whole unheard stretch at once, in the mix and in the singer alone. Half a second more sound in front gave quite different answers.
 
 Not solved: the fast English part from 150 to 164 s is still shared out evenly, so a line there can be about a second off.
+
+### Lyrics and picture together
+
+The picture used to listen for sung lines by itself and knew nothing of where the words stood. Now a new line turns the page, other turns wait if a line is about to start, a new part of the lyrics brings a new form, and the form moves out of the way of the words and goes along with how they come in.
+
+| 30 to 64 s of each | Lines that start with a page turn, before | Now | Page turns, before | Now |
+|---|---|---|---|---|
+| GO ON DOLL from 120 s | 1 of 28 | 21 of 29 | 26 | 32 |
+| GO ON DOLL from 30 s | 1 of 12 | 7 of 12 | 10 | 14 |
+| 少女レイ from 40 s | 1 of 10 | 5 of 10 | 14 | 14 |
+| プロポーズ from 30 s | 2 of 6 | 4 of 6 | 17 | 15 |
+
+One run each, and runs differ by a line or two. Songs without lyrics keep the old rules.

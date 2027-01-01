@@ -366,10 +366,26 @@ const onward = look => look.order[look.next = look.order.indexOf(freshest(look.o
 export let scenes = [];
 let memory = newMemory(), left = [], tints = [], ago = 0;
 // Singers never sing a chorus twice the same, so its words say when it is back. `sungLines`: when each of its lines was sung.
+// The lyrics lead the picture where there are some, as the sound alone only guesses where a line starts. `said`: the phrase on show. `opened`: a new line starts in this frame, and
+// `turned`: with it another part of the song. `spoken`: any new phrase. `saidAt`: when words were last up. `soonest`: seconds until the next line. `worded`: whether lyrics lead at all right now.
+let said, part, opened = false, turned = false, spoken = false, worded = false, saidAt = -9, soonest = Infinity, keyed = 0;
+// Where the form stands, out of the way of the words, and the push it gets from words that fly in, in page heights. `spoke` is the jump it makes for them.
+let aside = [0, 0], lunge = [0, 0], spoke = 0;
+function follow(t) {
+  const p = t === null ? undefined : phrases.findLast(p => p.at - 0.03 <= t && t < p.out), same = p && said && p.text === said.text && Math.abs(p.at - said.at) <= 0.6, next = t === null ? undefined : phrases.find(q => q.at > t && !q.nth);
+  spoken = !!p && !same;
+  opened = spoken && !p.nth;
+  turned = opened && !!p.part && p.part.seed !== part;
+  if (opened && p.part) part = p.part.seed;
+  if (!same) keyed = 0;
+  said = p;
+  soonest = next ? next.at - t : Infinity;
+  worded = t !== null && phrases.length > 0 && (!!p || now - saidAt < 8 || soonest < 4);
+}
 let sungLines = new Map(), chorusLag = 0, chorusTill = -9, lineAt = -9, lastLine;
 /** How long ago this chorus line was sung before, 0 when it was not. */
 function refrain(t) {
-  const line = phrases.find(p => p.chorus && !p.nth && t >= p.at && t < p.at + 0.5);
+  const line = phrases.find(p => p.chorus && !p.nth && t >= p.at - 0.03 && t < p.at + 0.5);
   if (line && line !== lastLine) {
     const key = (line.run ?? [line.text]).join(''), lags = (sungLines.get(key) ?? []).map(x => now - x).filter(l => l > 20);
     // The same lag as the line before, if there is one. Else the latest time, but not a line that comes twice in one chorus.
@@ -393,7 +409,7 @@ function cut(big, then = ago && scenes.filter(x => x.tier === tier && Math.abs(x
     ({ shots, shape, yaw, variant, sets } = then);
     // The two seconds between colour changes hold here too.
     if (inks !== then.inks && (inksAt === now || now - inksAt >= (calm.checked ? 4 : 2))) tint(then.inks);
-  } else if (!mild && tier && pageNo > 1 && now - setAt > 7) {
+  } else if (!mild && tier && pageNo > 1 && now - setAt > (worded ? 16 : 7)) {
     // The loud steps stay for many pages, so every few of them bring the next form.
     shape = onward(looks[tier]);
     fresh = true;
@@ -462,7 +478,7 @@ function meet(s) {
 function reshape(s, next) {
   meet(s);
   const look = looks[tier];
-  if (next) onward(look);
+  if (next && look.order.length) onward(look);
   // Back after a while: this step starts from its first scene again, so a chorus opens the way the last one did.
   else if (now - (left[tier] ?? -99) > 4) {
     // Coming back with something new opens on another form. HARD keeps the one LIVE leads into, and the top steps and passages heard before keep theirs.
@@ -622,7 +638,10 @@ export function step(dt, ear) {
   if (!own && s[VOICE] > 0.5 && now - drumAt > 0.05 && s[BREAK] < 0.5) hits.fill(0, 3, 8);
   hits.forEach((h, i) => { if (h) hitAt[i] = now; struck[i] = h ? rule.reach * (still ? 0.3 : 1) : struck[i] * Math.exp(-dt * (7 + i * 1.5) * (mild ? 1 : 1.7)); });
   // The singer leads. While they sing, the small drums step back a little. A held note winds the form up, and the next one lets it go.
-  const rested = now - sungAt;
+  follow(songClock());
+  if (worded) s[PHRASE] = opened ? 1 : 0;
+  const rested = opened ? now - saidAt : now - sungAt;
+  if (said) saidAt = now;
   if (s[VOICE] > 0.3) sungAt = now;
   sing = ease(sing, s[VOICE], s[VOICE] > sing ? 10 : 2.5);
   const duck = 1 - sing * 0.3;
@@ -715,11 +734,11 @@ export function step(dt, ear) {
     // In a passage heard before, the pages turn where they did then, on the nearest hit.
     // At the first words of a chorus that is back, the scene they were sung in counts too, even if it had begun before them.
     const due = ago && (scenes.find(x => x.tier === tier && x.at + ago > cutAt + 0.5 && x.at + ago <= now + 0.07) ?? (ago === chorusLag && now - lineAt < 2 && !scenes.at(-1).again ? scenes.findLast(x => x.tier === tier && x.at + ago <= now && x.at + ago > now - 8) : undefined)), landed = due && (s[KICK] || s[SNARE] || s[BEAT] || now - ago - due.at > 0.1);
-    const turns = ago ? landed || s[SCENE] || late : s[PHRASE] || s[SCENE] || (!soft && since > 3 && (bars || big)) || (!led && (bars || (soft && s[CHORD] && since > 5))) || late;
-    if (since > (mild ? 6 : 1.5) * slow && turns) {
+    const turns = worded && !opened && !landed && !s[SCENE] && soonest < 2.5 ? false : ago ? landed || opened || s[SCENE] || late : s[PHRASE] || s[SCENE] || (!soft && since > 3 && (bars || big)) || (!led && (bars || (soft && s[CHORD] && since > 5))) || late;
+    if (since > (mild ? (opened ? 3 : 6) : opened ? 1.4 : worded ? 3 : 1.5) * slow && turns) {
       cutBeat = beats;
       pageNo++;
-      if (!due && ((pageNo >= rule.pages && now - setAt > 7) || (s[PHRASE] && rested > 6))) { reshape(s, true); if (loud && tier > HARD) { frozenTill = now + 0.1; seed++; } }
+      if (!due && ((turned && now - setAt > 4) || (pageNo >= rule.pages && now - setAt > (worded ? 16 : 7)) || (s[PHRASE] && rested > 6))) { reshape(s, true); if (turned) recolour(); if (loud && tier > HARD) { frozenTill = now + 0.1; seed++; } }
       cut(false, due || undefined);
       if (s[SCENE] === 3 || due?.bare) { boxes.length = 1; scenes.at(-1).bare = true; }
     }
@@ -735,6 +754,15 @@ export function step(dt, ear) {
   glide = glide.map(g => mild ? g * Math.exp(-dt * 1.4) : 0);
   pluck = Math.max(pluck * Math.exp(-dt * 3.5), s[STROKE] || s[RIFF] ? 1 : s[NOTE] ? 0.45 : 0);
   const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, sung: s[VOICE] > 0.3, power: Math.min(1, rule.loud / 4), force: s[VOICE] > 0.3 ? s[STRAIN] : 0.6 }, W / H, still);
+  // The form makes room for the words and goes the way they come in. The big word of a line lands on it.
+  const keys = said?.key ? said.times.filter((x, i) => said.key[i] && x <= songClock()).length : 0, lands = keys && !keyed, { move: enters = 0, dir = 1 } = said?.part ?? {};
+  keyed = keys;
+  if (spoken) { spoke = Math.max(spoke, 0.5); lunge = enters === 1 ? [dir * 0.07, 0] : enters === 2 ? [0, dir * 0.06] : enters === 7 ? [0, -0.06] : lunge; }
+  if (lands) { spoke = 1; if (!soft && !still && now - dropAt > 0.5) burst = Math.max(burst, 0.2); }
+  const room = shape === TUNNEL ? 0 : shape === CITY || shape === WAVE ? 0.4 : 1, clear = word.on ? [[0, 0.5, 0.26 * W / H], [1, 0.5, 0.13]].map(([i, much, most]) => Math.max(-most, Math.min(most, -word.at[i] * much)) * room) : now - saidAt > 1.5 ? [0, 0] : aside;
+  aside = aside.map((v, i) => cutAt === now && !mild && tier ? clear[i] : ease(v, clear[i], mild ? 2 : 6));
+  lunge = lunge.map(v => v * Math.exp(-dt * 7));
+  spoke *= Math.exp(-dt * 8);
   for (const [n, slot] of [['KICK', KICK], ['SNARE', SNARE], ['HAT', HAT], ['RIFF', RIFF], ['NOTE', NOTE], ['CHORD', CHORD], ['BEAT', BEAT], ['GAP', GAP], ['DROP', DROP]]) if (s[slot]) lamps[n] = now;
   if (build > 0.6) lamps.BUILD = now;
   // Where no drums play, the strokes push the camera too.
@@ -776,7 +804,9 @@ export function step(dt, ear) {
   const facing = shape === TUNNEL ? Math.PI / 2 + Math.sin(yaw) * 0.12 : yaw + glide[0], up = high + glide[1];
   eye = [Math.cos(facing) * Math.cos(up) * far, Math.sin(up) * far, Math.sin(facing) * Math.cos(up) * far];
   const bend = still ? 0.3 : 0.6, jolt = (still ? 0.3 : 1) * rule.jolt * (shape === TUNNEL ? 0.15 : shape === CITY || (shape === MACHINE && tier >= HARD) ? 0.4 : 1); // these fill the screen, so a twist turns all of it
-  cam = camera(eye, roll + glide[2] + snap * snapRoll + whip * 0.03 * jolt + sway * (mild ? 0.1 : 0.05) * bend, 1.7);
+  const lean = snap * snapRoll + whip * 0.03 * jolt + sway * (mild ? 0.1 : 0.05) * bend;
+  cam = camera(eye, roll + glide[2] + lean, 1.7 * (1 + spoke * (still ? 0.01 : mild ? 0.03 : 0.06)));
+  for (let c = 0; c < 4; c++) { cam[c * 4] += (aside[0] + lunge[0] * (still ? 0.2 : 1)) * 2 * H / W * cam[c * 4 + 3]; cam[c * 4 + 1] += (aside[1] + lunge[1] * (still ? 0.2 : 1)) * 2 * cam[c * 4 + 3]; }
 
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(blood.memory.buffer, formAt, FLOATS));
@@ -815,7 +845,7 @@ export function step(dt, ear) {
     gl.bufferSubData(gl.ARRAY_BUFFER, words.data.byteLength, words.lean);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, words.data.byteLength); gl.vertexAttribDivisor(2, 1);
     for (const i of [0, 1]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16); gl.vertexAttribDivisor(i, 1); }
-    gl.uniform1f(glyph.u('roll'), snap * snapRoll * 0.5);
+    gl.uniform1f(glyph.u('roll'), lean * 0.5); // the page tilts as one
     gl.uniform1f(glyph.u('wide'), W / H);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, words.COUNT);
     for (const i of [0, 1, 2]) { gl.vertexAttribDivisor(i, 0); gl.disableVertexAttribArray(i); }

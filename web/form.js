@@ -314,6 +314,9 @@ let gentle = false, glide = [0, 0, 0], pluck = 0;
 // `filled` is where it began, `scored` what the hits added, `fill` how full it is now. FILLS: about how many seconds each step takes, longer without hits.
 const FILLS = [1, 3.4, 3.2, 3, 2.7, 2.2, 1.8, 1], WIPE = 0.1;
 let fill = 1, filled = 1, scored = 0, filledAt = -9, emptyAt = -9, wipeAt = -9, fresh = false;
+// Form and camera move in short bursts, on a hit or a new scene, and rest in between. `movedAt`: the last burst. `levels`: the sound the form shows, and last the singer's pitch.
+const BURST = 0.07;
+let levels = new Float32Array(33), movedAt = -9;
 let flow = 0, rush = 0, way = 1, turn = 0, snap = 0, snapZoom = 0, snapRoll = 0;
 const struck = new Array(10).fill(0);
 // When each thing last happened, for the row of lamps in the lettering.
@@ -435,6 +438,8 @@ function reshape(s, next) {
   variant++;
   fresh = true;
 }
+/** The sound the form is made of, one frame on. While it `moves` it takes the new sound in a few frames, and then nearly rests until the next hit: a form that follows every frame never stops moving, and then no hit stands out. */
+export const settle = (had, live, moves, dt) => had.map((v, i) => v + (live[i] - v) * (1 - Math.exp(-dt * (moves ? 45 : 0.8))));
 /** How full a scene is that began at `from`, `age` of its usual time later. Half comes by itself, the hits bring the rest, and after twice the time it is full without any. */
 export const filling = (from, age, hits) => from + (1 - from) * Math.min(1, age / 2 + hits * Math.min(1, age * 4));
 /** Switches a glitch on for `long` seconds. */
@@ -565,7 +570,7 @@ export function step(dt, ear) {
   // In the singer's own range a syllable strikes like a drum does, so while they sing only a drum or heavy picking counts there.
   if (s[KICK] || s[SNARE]) drumAt = now;
   if (s[VOICE] > 0.5 && now - drumAt > 0.05 && s[BREAK] < 0.5) hits.fill(0, 3, 8);
-  hits.forEach((h, i) => { if (h) hitAt[i] = now; struck[i] = h ? rule.reach * (still ? 0.3 : 1) : struck[i] * Math.exp(-dt * (7 + i * 1.5)); });
+  hits.forEach((h, i) => { if (h) hitAt[i] = now; struck[i] = h ? rule.reach * (still ? 0.3 : 1) : struck[i] * Math.exp(-dt * (7 + i * 1.5) * (mild ? 1 : 1.7)); });
   // The singer leads. While they sing, the small drums step back a little. A held note winds the form up, and the next one lets it go.
   const rested = now - sungAt;
   if (s[VOICE] > 0.3) sungAt = now;
@@ -679,8 +684,11 @@ export function step(dt, ear) {
   // The clock itself: at rest, plus the last hit dying away, plus the wind-up and any build-up. In a gap it stops dead.
   const speed = s[HUSH] || s[GAP] ? 0 : (still ? 0.4 : 1) * (rule.rest + rush) + (next * 0.4 + build * 0.6) * rule.rush * (still ? 0.3 : 1);
   rush *= Math.exp(-dt * (rush > rule.rush * 0.4 ? 14 : 5));
+  // Five bursts a second at most, or fast drums would be one long one. Only a big drum does not wait. A singer going up or down counts too, and notes when there are no drums. Mild songs glide, as before.
+  if (now - movedAt > (s[WEIGHT] > 0.6 ? BURST : 0.2) && (s[KICK] || s[SNARE] || s[CHORD] || s[STROKE] || cutAt === now || (s[VOICE] > 0.3 && Math.abs(s[SHIFT] - levels[32]) > 0.25) || (s[NOTE] && now - drumAt > 0.5))) movedAt = now;
+  const moves = now - movedAt < BURST;
   flow += dt * (shape === TUNNEL ? speed * 0.5 : speed);
-  yaw += dt * rule.spin * (speed - rush * 0.7) * way;
+  yaw += dt * rule.spin * (speed - rush * 0.7) * way * (mild ? 1 : moves ? 3 : 0.25);
   turn += (turnTo - turn) * (1 - Math.exp(-dt * 10));
   snap *= Math.exp(-dt * (snap > 0.4 ? 16 : 5));
   // A little slack, or a window right on its mark would blink.
@@ -691,7 +699,9 @@ export function step(dt, ear) {
   much = much.map((m, i) => { const to = i === shape ? 1 - share : i === other ? share : 0; return Math.abs(m - to) < 0.02 ? to : ease(m, to, goal); });
   const asks = new Float32Array(blood.memory.buffer, asksAt, 56);
   asks.set([...much.slice(0, 4), flow, burst < 0.02 ? 0 : burst, s[BASS], s[BRIGHT], variant % 64, turn]);
-  asks.set(new Float32Array(blood.memory.buffer, state + BANDS * 4, 32).map(v => v * (0.35 + s[POWER] * 0.9)), 10);
+  const live = [...new Float32Array(blood.memory.buffer, state + BANDS * 4, 32).map(v => v * (0.35 + s[POWER] * 0.9)), s[SHIFT]];
+  levels = mild ? live : settle(levels, live, moves, dt);
+  asks.set(levels.slice(0, 32), 10);
   asks.set([...struck, ...much.slice(4)], 42);
   blood.vis_form(formAt, FLOATS, asksAt, 56);
 
@@ -717,7 +727,7 @@ export function step(dt, ear) {
   gl.uniform3fv(solid.u('eye'), eye);
   // In the tunnel one pitch range is a whole slice of the screen, so it must not flash.
   gl.uniform1fv(solid.u('hits'), struck.map(h => h * duck * (1 + s[BREAK] * 0.4) * (shape === TUNNEL ? 0.45 : 1)));
-  gl.uniform4f(solid.u('voice'), (s[SHIFT] - Math.max(heavy * heavy, chop * 0.5) * (0.3 + rule.loud * 0.15)) * bend - (bump * 0.3 - band.windup[0] * 0.12) * jolt, (twist + held * 1.3 * way) * bend + whip * 0.35 * jolt, sing * 0.6 + held * 0.8, Math.max(0, s[STRAIN] - 0.55) * 2 * sing * bend);
+  gl.uniform4f(solid.u('voice'), (levels[32] - Math.max(heavy * heavy, chop * 0.5) * (0.3 + rule.loud * 0.15)) * bend - (bump * 0.3 - band.windup[0] * 0.12) * jolt, (twist + held * 1.3 * way) * bend + whip * 0.35 * jolt, sing * 0.6 + held * 0.8, Math.max(0, s[STRAIN] - 0.55) * 2 * sing * bend);
   gl.uniform1f(solid.u('fill'), fill);
   gl.uniform1i(solid.u('inside'), shape === TUNNEL ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, VERTS);

@@ -78,6 +78,34 @@ All of them again, 3 to 7 frames a second, only for place, movement and effect. 
 - DgZEdpPoZoE, DfmK6hhiuQW, DgLI36JI-AU, DRKRH_KjkAw: words as parts of the poster. Cut off at the edge, turned a quarter, a big one with a tiny one beside it, letters that fall into bars. Used: none yet.
 - DgLn3SkIKDf, DhD2GDLIkDS, Dg93OUGo7Jv, Dfa_7AxK3_x: hardly any words.
 
+## How the reels time things to the sound (2027-01-01)
+
+Sound and picture of 15 reels and the whole of XPLkkdMFmco, every frame, each change against every kick, high hit and voice start, and against the same changes slid to other places in the song (chance). Sound path measured with made-up hits: right to 3 ms. Two reels had no usable sound (Dfa_7AxK3_x, DfmK6hhiuQW).
+
+What they do not do:
+- Cuts are not on single drum hits. 430 hard cuts: no better than chance (p 0.24 for kicks). The test sees it if only 15% of them are moved onto a kick (p below 0.01).
+- No common lead or delay: best offsets run from 120 ms early to 100 ms late, from reel to reel.
+- Louder is not busier. Loudness against changes a second: from -0.64 to 0.58.
+- Only some cut on the beat (DhhzhfqtFN1, DhD2GDLIkDS). DgSeR6PRtUv cuts every 0.83 s over a beat of 0.44 s.
+
+What they do:
+- Changes come in bursts, then the picture rests: more uneven than chance in 7 of the 9 longest. Up to half of all frames of a lyric reel are quite still.
+- New words come 30 to 60 ms before the voice, if anything (101 words, p 0.055).
+
+This app, same measure, before: changes 1.5 to 2.5 a second against 1.9 to 3.6, hits answered after 20 to 40 ms, but it never rested. In loud songs the usual frame changed by 7 to 10%, in the lyric reels by 0.2 to 2.4%. Most of that was the form following the raw sound every frame, then the camera's steady turn and the singer's pitch.
+
+Now form, camera turn and pitch move in bursts of 0.07 s, on drums, chords, strokes, a new scene or the singer moving, five a second at most, and nearly rest in between. Same songs, same colours, 50 s each:
+
+| Song | Usual change | Big changes (top tenth) | Changes/s |
+|---|---|---|---|
+| YOUNG GIRL A | 10.0 to 8.9% | 18.6 to 18.1% | 1.7 to 2.2 |
+| 少女レイ | 2.6 to 2.4% | 7.4 to 7.1% | 2.5 to 2.7 |
+| Larping | 6.5 to 4.7% | 16.2 to 14.9% | 1.5 to 2.3 |
+
+Measured just before a last fix that lets a big drum start a burst at once. Still far from the reels' rest at MAX and PEAK. Mild songs are as before. Flashing: 7 to 5.5 in `chorus`, 3 to 3.5 in `dense`, so no clear change.
+
+Left alone: word timing. The speaker is 47 ms behind what the page hears on this PC, so words already come about 50 ms before the voice, and hits land with the sound.
+
 ## Lyrics speed test (2026-12-31)
 
 Ryzen 5 4600H, RX 5500M 4 GB, Chrome started with `--force_high_performance_gpu` (without it Chrome picks the built-in graphics).

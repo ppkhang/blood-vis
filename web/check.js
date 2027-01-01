@@ -523,6 +523,12 @@ export async function band() {
   return { expectedKicks: early + ' of ' + count, wrongFrames: wrong, ...out, leader: b.lead, stepsBack: move(b, 'bass')[2] < wide, voiceGetsBiggest: seat(b, [1, 3, 2])[1] === 'voice' };
 }
 
+/** Does the form take a new sound within one burst, and nearly rest until the next? */
+export async function bursts() {
+  const { settle } = await import('./form.js'), run = (v, to, moves, frames) => { for (let i = 0; i < frames; i++) v = settle(v, [to], moves, 1 / 60); return v[0]; };
+  return { arrives: run([0], 1, true, 4) > 0.9, rests: run([1], 0, false, 12) > 0.8 };
+}
+
 /** The dense song as a verse, with a brighter and fuller chorus from 10 to 18 s and again from 24. */
 async function chorusSong(louder) {
   const { song } = await denseSong(1, 30), off = new OfflineAudioContext(1, song.length, 44100), src = new AudioBufferSourceNode(off, { buffer: song }), shelf = new BiquadFilterNode(off, { type: 'highshelf', frequency: 2500, gain: 0 });

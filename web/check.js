@@ -208,7 +208,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn, short, show, data, reset, sounds } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, sharpen, again: like, plan } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, sharpen, again: like, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -306,6 +306,18 @@ export async function lyrics() {
   // Another song by the same artist is no answer.
   tests.sameSong = ['Tokyo Night', 'TOKYO NIGHT', 'Summer Song', 'Some One', 'Tokyo', ''].map(s => +sameSong(s, ['Tokyo Night Some One', 'Tokyo Night', 'Some One'])).join('') === '110000';
   tests.oneIsEnough = await sites(true) === '1,2,1,true' && await sites(false) === '0,1,3,false' && await sites(true, s => s.timed) === '1,1,3,false';
+  // The key word of a line: the held one first, else the one that says most, never one that flashes by. It fills the page, all of the phrase stays on it, and its pieces add up to the whole.
+  const keyed = (...run) => { const k = keyWord(run.map(([text, long, big = null]) => ({ text, at: 1, out: 1 + long, big }))); return k ? [...k.p.text].filter((_, i) => k.key[i]).join('') : ''; };
+  tests.keyWord = keyed(['ねこと', 2], ['青空を見る', 2]) === '青空' && keyed(['青空を見る', 0.5], ['ねこと海', 2]) === '海' && keyed(['青いねこ', 2, [false, false, true, true]]) === 'ねこ' && keyed(['that window', 2]) === 'window' && keyed(['それはね', 2]) === '';
+  const filled = (text, word, aspect, calm = false, t = 2.9) => { reset(); const c = [...text], a = c.indexOf([...word][0]); for (let s = 1; s <= t; s += 0.02) show([{ ...ph(text, 1, 3), key: c.map((_, i) => i >= a && i < a + [...word].length), part: { seed: 5, move: 2, dir: 1 } }], s, 0.02, {}, aspect, calm); const q = []; for (let i = 0; i < data.length; i += 8) if (data[i + 6] === 1 && data[i + 2] > 0) q.push([...data.slice(i, i + 8)]); return q; };
+  tests.fills = [1.78, 1, 0.56].every(a => [['ねこと青空を見る', '青空'], ['海', '海'], ['under the window', 'window'], ['いつまでも飛行機雲の下', '飛行機雲']].every(([t, w]) => { const q = filled(t, w, a), tall = q.map(b => b[3]); return q.length === [...t].length && q.every(b => Math.abs(b[0]) + b[2] / 2 < a / 2 && Math.abs(b[1]) + b[3] / 2 < 0.5) && Math.max(...tall) > 0.19 * Math.min(1, a) && (Math.min(...tall) === Math.max(...tall) || Math.max(...tall) > 1.8 * Math.min(...tall)); }));
+  tests.keyLine = plan([], [], [{ guess: false, chars: as('青空', 1, 1) }])[0].key?.every(Boolean) && ['キーホルダー', '青空', '時計', '海辺', '星空', '夕焼け'].every(w => { const q = filled(w, w, 1.78); return q[0][0] < q.at(-1)[0] - 0.1 && Math.abs(q[0][1] - q.at(-1)[1]) < 0.01; });
+  const inkOf = img => img.data.reduce((a, v, i) => a + (i % 4 === 3 && v > 60), 0), whole = x => pieces(x).map(inkOf);
+  tests.pieces = ['海', '魂', 'い', 'W', '一'].every(x => { const p = whole(x); return p.length >= 2 && p.length <= 5 && p.every(n => n > 20); }) && pieces(' ').length === 0;
+  tests.built = filled('青空', '青空', 1.78, false, 1.06).some(b => b[7] === 2) && !filled('青空', '青空', 1.78, false, 2.9).some(b => b[7] === 2) && !filled('青空', '青空', 1.78, true, 1.06).some(b => b[7] === 2);
+  // Parts: the chorus keeps its way in, and the part next to it has another.
+  const inParts = plan([], [], ['まどのそと', 'ほしがみえる', 'ねこがなく', 'いぬがなく', 'あめがふる', 'かぜがふく', 'ねこがなく', 'いぬがなく'].map((w, k) => ({ guess: false, chars: as(w, 1, 1 + k * 3) }))).map(p => p.part), moves = inParts.map(p => p.move);
+  tests.parts = new Set(moves.slice(-2).concat(moves.filter((_, k) => inParts[k].seed === inParts.at(-1).seed))).size === 1 && moves[0] !== moves.at(-1) && new Set(inParts.filter(p => p.seed === inParts[0].seed).map(p => p.dir)).size === 2;
   // Stairs only where they mean something: down for falling, up for flying and on the way into a chorus.
   const slope = (text, more = {}) => { reset(); show([{ ...ph(text, 1, 3), ...more }], 2, 0.3, {}, 1.78, true); const c = []; for (let i = 0; i < data.length; i += 8) if (data[i + 6] === 1) c.push([data[i], data[i + 1]]); return c.at(-1)[0] - c[0][0] < 0.01 ? 0 : Math.sign(Math.round((c.at(-1)[1] - c[0][1]) * 100)); }, lined = plan([], [], ['かぜがふく', 'ねこがなく', 'いぬがなく', 'あめがふる', 'ねこがなく', 'いぬがなく'].map((t, k) => ({ guess: false, chars: [...t].map((c, i) => [c, k * 4 + i * 0.3, 1, 0, 1]) })));
   tests.stairs = slope('星が落ちた') === -1 && slope('鳥が飛ぶよ') === 1 && slope('falling') === -1 && slope('飛べない鳥') === -1 && slope('お洒落ねこ') === 0 && slope('ねこがいる', { lead: true }) === 1 && lined.filter(p => p.lead).every(p => 'かぜがふくあめがふる'.includes(p.text)) && lined.some(p => p.lead);

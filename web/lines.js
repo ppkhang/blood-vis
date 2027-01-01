@@ -325,6 +325,36 @@ function phrases(chars) {
   }
   return out;
 }
+const splitter = new Intl.Segmenter('ja', { granularity: 'word' }), PLAIN = /^(that|this|with|have|what|when|your|from|just|like|been|were|will|then|than|they|them|there|where|here|about|would|could|should|into|some|don't|it's|i'm|you're)$/i;
+/** The word of a line that gets the page to itself, as { p: its phrase, key: which characters }: the one the singer stays on, or else the one that says most. Not in a phrase that is gone too soon to read. */
+export function keyWord(run) {
+  let best = null;
+  for (const p of run) {
+    if (p.out - p.at < 0.7) continue;
+    const held = p.big && p.big.filter(Boolean).length < 7 ? p.big : null, c = [...p.text], to = [];
+    c.forEach((x, i) => { for (const _ of x) to.push(i); });
+    for (const { segment: w, index } of held ? [{ segment: c.filter((_, i) => held[i]).join(''), index: 0 }] : splitter.segment(p.text)) {
+      const n = [...w].length, count = r => w.match(r)?.length ?? 0, kanji = count(/\p{Script=Han}/gu), kata = count(/[ァ-ヺ]/g), abc = count(/\p{Script=Latin}/gu);
+      const says = held ? 20 : n > (abc ? 9 : 6) || PLAIN.test(w) ? 0 : kanji * 1.6 + (kata > 1 ? kata : 0) + (abc > 3 ? abc * 0.5 : 0);
+      if (says > (best?.says ?? 0)) { const a = to[index], b = a + n; best = { p, says, key: held ?? c.map((_, i) => i >= a && i < b) }; }
+    }
+  }
+  return best;
+}
+const MOVES = 4, mark = text => [...text].reduce((a, x) => a * 31 + x.codePointAt(0) >>> 0, 7);
+/** The part of the song each line is in, as { seed, move, dir }: a new one starts after a break, and where the chorus starts or ends. A part keeps to one way in, from one side and then the other. The chorus always has the same one, and no other part has that. */
+function songParts(lines, chorus, key) {
+  const first = lines.findIndex((_, k) => chorus(k)), loud = first < 0 ? null : mark(key(lines[first]));
+  let part = null, from = 0;
+  return lines.map((l, k) => {
+    if (!k || chorus(k) !== chorus(k - 1) || l.chars[0][1] - lines[k - 1].chars.at(-1)[1] > 3) {
+      const seed = chorus(k) ? loud : mark(key(l)), free = Array.from({ length: MOVES }, (_, m) => m).filter(m => chorus(k) || (m !== part?.move && m !== (loud === null ? -1 : loud % MOVES)));
+      part = { seed, move: chorus(k) ? loud % MOVES : free[seed % free.length] };
+      from = k;
+    }
+    return { ...part, dir: (k - from) % 2 ? -1 : 1 };
+  });
+}
 /** What to show, as [{ text, at, times, out }]: when it starts, when each character is sung, and when it goes. `heard` and `eager` are the model's, `lines` come from align(). `big` says which characters are the word the singer stays on, if there is one. `fold` is where it may go on two rows, `run` all pieces of its line and `nth` which one this is. `lead`: the line right before a chorus. */
 export function plan(heard, eager, lines) {
   const parts = c => c.reduce((a, h, i) => { if (!i || h[1] - c[i - 1][1] > 0.8) a.push([]); a.at(-1).push(h); return a; }, []);
@@ -339,11 +369,12 @@ export function plan(heard, eager, lines) {
   for (const l of lines) many.set(key(l), (many.get(key(l)) ?? 0) + 1);
   const comes = lines.map(l => many.get(key(l)) > 1);
   const chorus = k => !!comes[k] && !!(comes[k - 1] || comes[k + 1]);
+  const parted = songParts(lines, chorus, key);
   lines.forEach(({ chars }, k) => {
     const from = all.length;
     phrases(chars).forEach(p => add(p, chorus(k)));
     // Each piece knows its line, so that they can cross the page together.
-    all.slice(from).forEach((p, nth, run) => Object.assign(p, { nth, run: run.map(p => p.text), lead: !chorus(k) && chorus(k + 1) }));
+    all.slice(from).forEach((p, nth, run) => Object.assign(p, { line: k, part: parted[k], nth, run: run.map(p => p.text), lead: !chorus(k) && chorus(k + 1) }));
   });
   const even = (word, at, end) => [...word].map((c, i, a) => [c, at + (end - at) * i / a.length]);
   const chant = p => { const r = repeatIn(p); if (r) for (let i = 0, n = Math.max(1, Math.round(0.6 / ((r.end - r.at) / r.count))); i < r.count; i += n) add(even(r.word.repeat(Math.min(n, r.count - i)).slice(0, 12), r.at + (r.end - r.at) * i / r.count, r.at + (r.end - r.at) * Math.min(1, (i + n) / r.count))); return r; };
@@ -351,7 +382,11 @@ export function plan(heard, eager, lines) {
   for (const p of free) { const r = chant(p); for (const w of wordsIn(p, 0, Infinity)) if (!r || w.end < r.at || w.at > r.end) add(even(w.word, w.at, w.end + 0.1)); }
   for (const p of parts(eager)) if (!covered(p[0][1]) && !free.some(f => repeatIn(f) && Math.abs(f[0][1] - p[0][1]) < 4)) chant(p);
   all.sort((a, b) => a.at - b.at);
-  return all.map((p, i) => ({ ...p, out: Math.min(all[i + 1]?.at - 0.03 || Infinity, Math.max(p.at + 0.9, p.times.at(-1) + 1.1)) })).filter(p => p.out - p.at > 0.12);
+  const shown = all.map((p, i) => ({ ...p, out: Math.min(all[i + 1]?.at - 0.03 || Infinity, Math.max(p.at + 0.9, p.times.at(-1) + 1.1)) })).filter(p => p.out - p.at > 0.12);
+  const byLine = new Map();
+  for (const p of shown) if (p.line !== undefined) byLine.set(p.line, [...(byLine.get(p.line) ?? []), p]);
+  for (const run of byLine.values()) { const k = keyWord(run); if (k) { k.p.key = k.key; for (const p of run) p.across = true; } }
+  return shown;
 }
 
 /** Asks again when a site does not answer: after 1 and then 3 seconds, until `found` says another site has it. Not once `most` ms have gone by: a site that hangs would only keep the song waiting. What it refuses (4xx) it will refuse again, except when it says "too many" (429). */

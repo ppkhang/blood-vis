@@ -125,7 +125,7 @@ const glyph = program(`
   layout(location = 0) in vec4 at; layout(location = 1) in vec4 cell; uniform float roll, wide; out vec2 uv; flat out float side;
   void main() {
     vec2 k = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * (at.xy + (k - .5) * at.zw);
-    uv = vec2(mix(cell.x, cell.y, k.x), (1. - k.y + cell.w) / 2.);
+    uv = vec2(mix(cell.x, cell.y, k.x), (1. - k.y + cell.w) / 3.);
     side = cell.z;
     gl_Position = vec4(p.x * 2. / wide, p.y * 2., 0, 1);
   }`, `in vec2 uv; flat in float side; uniform sampler2D sheet; out vec4 o; void main() { if (texture(sheet, uv).a < .5) discard; o = vec4(side, 0, 0, 1); }`);

@@ -126,6 +126,34 @@ vis.wasm on the whole mix against the split tracks:
 
 The split tracks also decide what is right here, so they look better than they are. Not tested: other songs, memory while the lyrics are read, reading lyrics from the voice alone. There is no guitar track.
 
+### Three more songs, and while the song plays (2027-01-01)
+
+Larping (loud, fast drums), YOUNG GIRL A rock version (guitar), BALALAIKA Acoustic (mild, no drums). "Mix" is vis.wasm as it is now, "split" the same on the voice or drum track, "simple" skips vis.wasm for the voice: how loud the voice track is, and drums count only from 30 dB under the song's loud parts.
+
+| | Larping mix / split / simple | YOUNG GIRL A | BALALAIKA |
+|---|---|---|---|
+| Voice on while nobody sings | 69 / 0 / 0% | 77 / 0 / 0% | 24 / 0 / 0% |
+| Voice missed while singing | 23 / 29 / 1% | 10 / 19 / 1% | 16 / 29 / 0% |
+| Voice on where the lyrics reader puts a character | 81 / 88 / 98% | 95 / 88 / 98% | 93 / 86 / 100% |
+| Kicks with no drum there | 26 / 1% | 5 / 0% | 99 / 98%, simple: 4 left of 611 |
+
+- Only the third row is an outside check. The others use the split as the answer, which flatters it, the simple way most of all. Nothing outside checks the drums.
+- vis.wasm on a split track misses more singing, so the voice should come straight from the track. A track that is nearly empty still gives kicks (BALALAIKA's drums are 52 dB under the song), so it needs the 30 dB limit.
+- In very fast drums vis.wasm answers fewer hits on the drum track than on the mix (Larping 56 against 70%), in YOUNG GIRL A more (93 against 77%).
+- Guitar strokes are not helped: on "everything else" 77 and 93% still fall on a drum hit, as on the mix.
+
+Built-in chip, half precision model, four tracks: 7 s of song in 2.8 s. 70 to 98 s for a whole song. While YOUNG GIRL A plays at 1600x900:
+
+| | Frames a second | Time in frames over 50 ms | Longest |
+|---|---|---|---|
+| No split | 144 | 0% | 14 ms |
+| Splitting, lyrics off | 71 | not measured | 1.5 s |
+| Splitting, lyrics on | 68 | 51% | 1.3 s |
+
+- The split stayed at least 12 s ahead, so it is the picture that suffers, not the split.
+- Reading lyrics took 41 s without and 47 s with it. Free memory went from 6 GB to 0.6 GB with both, too tight.
+- So on the built-in chip: split all of it before the song starts, or not at all. Not measured yet on the RX 5500M, where it is four times faster.
+
 ## Lyrics speed test (2026-12-31)
 
 Ryzen 5 4600H, RX 5500M 4 GB, Chrome started with `--force_high_performance_gpu` (without it Chrome picks the built-in graphics).

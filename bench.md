@@ -457,3 +457,22 @@ A line of 9Lana's プロポーズ came 1.8 s early: the singer holds the last so
 | BALALAIKA acoustic | 0 | 3.2 s |
 
 On the first song, characters over 0.5 s away from the same line sung elsewhere went from 40 to 22 of 267. How sure the model is: the right words -0.2 to -3.5 on average, words from elsewhere in the song -2.4 to -5, so the limit is -2.5. Not checked by ear.
+
+## Where the voice comes back after a held sound
+
+The splitter now also lists sounds held for half a second or longer, and when the voice comes back after them (`stretched()` in `hear.js`). The first character after one is put there (`letGo()` in `lines.js`): an unheard one from any distance, one the model heard only if it is 0.15 to 0.5 s late.
+
+Tuned on five voice tracks: 26 holds, no character the model was sure of falls inside one, and the next sure character comes 0.02 s (middle value) after the voice is back.
+
+| Song | Holds | Lines that moved |
+|---|---|---|
+| プロポーズ (9Lana, MV) | 8 | 2, by 0.4 s earlier |
+| プロポーズ (なとり cover) | 0 | 0 |
+| 少女レイ | 12 | 1, one character by 0.6 s |
+| Larping | 3 | 0 |
+| YOUNG GIRL A | 0 | 0 |
+| BALALAIKA acoustic | 3 | 0 |
+
+In the real page the line Khang pointed at starts at 34.35 s (32.93 s without the search, 34.76 s with it). Measuring adds about 1.5 s to a split; splits kept from before are made again once. If play is pressed while the song is still being read, a line less than 10 s ahead keeps its old time: pressed 15 s after opening, that line still came at 32.93 s.
+
+Not solved: a sound stretched inside a word. The last character of that line is shown at 35.05 s and is probably sung near 36 s. Not checked by ear.

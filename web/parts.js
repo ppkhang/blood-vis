@@ -81,15 +81,15 @@ export async function nameOf(bytes) {
   const [song, ears] = (await Promise.all([bytes, new TextEncoder().encode(by.join())].map(b => crypto.subtle.digest('SHA-256', b)))).map(h => Array.from(new Uint8Array(h), x => x.toString(16).padStart(2, '0')).join(''));
   return `/${SPLITS}/${song}/${ears}`;
 }
-/** What was kept under this name, or null. */
+/** What was kept under this name, or null. The sounds the singer holds are in a header. */
 export async function kept(name) {
   const got = await (await caches.open(SPLITS)).match(name);
-  return got ? new Float32Array(await got.arrayBuffer()) : null;
+  return got ? { heard: new Float32Array(await got.arrayBuffer()), holds: JSON.parse(got.headers.get('holds') ?? '[]') } : null;
 }
 /** Keeps a split in this browser, and only the newest `most`: a song takes 1 to 4 MB. */
-export async function keep(name, heard, most = 100) {
+export async function keep(name, { heard, holds = [] }, most = 100) {
   const box = await caches.open(SPLITS);
-  await box.put(name, new Response(heard));
+  await box.put(name, new Response(heard, { headers: { holds: JSON.stringify(holds.map(h => h.map(t => +t.toFixed(3)))) } }));
   // shortcut: the one saved first goes first, even if it is played every day. Save again on each play if that ever matters.
   const all = await box.keys();
   await Promise.all(all.slice(0, Math.max(0, all.length - most)).map(k => box.delete(k)));
@@ -99,7 +99,7 @@ export async function keep(name, heard, most = 100) {
 export async function takeApart(file, signal, tell) {
   if (signal.aborted) return null;
   const bytes = await file.arrayBuffer(), name = await nameOf(bytes).catch(() => null), known = name && await kept(name).catch(() => null);
-  if (known) return { heard: known, last: -1 };
+  if (known) return { ...known, last: -1 };
   if (signal.aborted || !(await navigator.gpu?.requestAdapter())) return null;
   const all = await new OfflineAudioContext(2, 1, RATE).decodeAudioData(bytes), l = all.getChannelData(0).slice(), r = all.getChannelData(all.numberOfChannels - 1).slice();
   // shortcut: all of it is in memory at once, so nothing over 10 minutes. Decode in parts if long mixes need this.
@@ -109,7 +109,7 @@ export async function takeApart(file, signal, tell) {
     return await new Promise((ok, no) => {
       signal.addEventListener('abort', () => ok(null), { once: true });
       w.onerror = e => no(new Error(e.message ?? 'the splitter could not load'));
-      w.onmessage = ({ data }) => { if (data.error) no(new Error(data.error)); else if (data.missing) ok(null); else if (data.heard) { if (name) keep(name, data.heard).catch(e => console.warn('Could not keep the split:', e)); ok({ heard: data.heard, last: -1 }); } else tell(data.read); };
+      w.onmessage = ({ data }) => { if (data.error) no(new Error(data.error)); else if (data.missing) ok(null); else if (data.heard) { if (name) keep(name, data).catch(e => console.warn('Could not keep the split:', e)); ok({ heard: data.heard, holds: data.holds, last: -1 }); } else tell(data.read); };
       w.postMessage({ l, r }, [l.buffer, r.buffer]);
     });
   } finally { w.terminate(); }

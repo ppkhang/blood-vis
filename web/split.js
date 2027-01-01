@@ -2,7 +2,7 @@
 // four tracks by itself, with vis.wasm and hear.js, and sends back what it heard 60 times a second. The separate sound is thrown away.
 import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
 import { RATE, STEP, WIDE, loudness, loud, finish, fillIn } from './parts.js';
-import { fft, meter, KIT, TEN, LOW, PLUCK } from './hear.js';
+import { fft, meter, stretched, KIT, TEN, LOW, PLUCK, SHAPE } from './hear.js';
 ort.env.wasm.wasmPaths = { wasm: new URL('./models/lib/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href };
 // The graphics chip does the work, and with more threads loading never ends.
 ort.env.wasm.numThreads = 1;
@@ -83,11 +83,11 @@ onmessage = async ({ data: { l, r } }) => {
     const mix = loudness(steps, i => (l[i] + r[i]) / 2), top = loud(mix), own = { drums: new Float32Array(steps).fill(-100), voice: new Float32Array(steps).fill(-100) };
     const cut = at => { const a = new Float32Array(N), b = new Float32Array(N); a.set(l.subarray(at, at + N)); b.set(r.subarray(at, at + N)); return [a, b, spectra(a, b)]; };
     let next = cut(0), done = 0, last = null;
-    const [kitRun, kit] = meter(drums, null, 1024, KIT), [deepRun, [deep]] = meter(bass, null, 4096, LOW), [tenRun, ten, [pluck]] = meter(rest, bass, 2048, TEN, PLUCK);
+    const [kitRun, kit] = meter(drums, null, 1024, KIT), [deepRun, [deep]] = meter(bass, null, 4096, LOW), [tenRun, ten, [pluck]] = meter(rest, bass, 2048, TEN, PLUCK), [shapeRun, shape] = meter(voice, null, 2048, SHAPE);
     // Listens to all that will not change any more.
     const catchUp = to => {
       loudness(Math.min(steps, Math.floor(to / RATE / STEP)), i => drums[i], own.drums, done); loudness(Math.min(steps, Math.floor(to / RATE / STEP)), i => voice[i], own.voice, done);
-      for (const run of [kitRun, deepRun, tenRun]) run(done, Math.floor(to / RATE / STEP));
+      for (const run of [kitRun, deepRun, tenRun, shapeRun]) run(done, Math.floor(to / RATE / STEP));
       for (; done < steps && (done + 1) * STEP * RATE <= to; done++) {
         // Nearly empty, as in a song without drums: what is left of other sounds there would still pass for drums.
         const near = own.drums.subarray(Math.max(0, done - 9), done + 1).some(v => v > top - 30);
@@ -108,6 +108,6 @@ onmessage = async ({ data: { l, r } }) => {
     put(last);
     finish(heard, own.voice, top);
     fillIn(heard, { kit, deep, pluck, ten }, bass, top);
-    postMessage({ heard }, [heard.buffer]);
+    postMessage({ heard, holds: stretched(shape, top) }, [heard.buffer]);
   } catch (e) { postMessage({ error: String(e?.message ?? e) }); }
 };

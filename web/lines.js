@@ -210,6 +210,30 @@ export function align(lines, heard, done, front = done, given = null) {
 }
 
 /**
+ * After a sound the singer holds, the next character starts where the voice comes back. `holds` are [from, to, back], in seconds, from the voice alone.
+ * One that was not heard goes there, with those behind it. One that was heard only moves a little, as the model tends to hear soft starts late.
+ */
+export function letGo(lines, holds) {
+  // Lines that are a guess stay where they are, and nothing is pushed past them.
+  const moved = lines.map(l => l.guess ? l : { ...l, chars: l.chars.map(c => [...c]) }), fixed = new Set(), all = moved.flatMap(l => l.guess ? l.chars.map(c => { const x = [...c.slice(0, 5), true]; fixed.add(x); return x; }) : l.chars);
+  for (const [from, , back] of holds) {
+    const i = all.findIndex(c => c[1] > from + 0.25), held = all[i - 1], c = all[i];
+    // The held sound has to be one that was found around there, or the words are somewhere else altogether.
+    if (!c || !held || fixed.has(c) || held[1] < from - 0.6) continue;
+    const off = back - c[1];
+    if (c[5] ? off < -0.15 && off > -0.5 : off < 0 && off > -0.6) { c[1] = back; continue; }
+    if (c[5] || off <= 0) continue;
+    // Those after it that were not heard either come along, closer together if the next one that was heard leaves less room.
+    const end = all.findIndex((x, j) => j > i && (x[5] || x[1] >= back + 3)), run = all.slice(i, end < 0 ? undefined : end), room = (all[end]?.[1] ?? Infinity) - back, long = run.at(-1)[1] - c[1] + run.at(-1)[4] * 0.1;
+    if (room < run.length * 0.06) continue;
+    const at = c[1], tight = Math.min(1, room / long);
+    for (const x of run) x[1] = back + (x[1] - at) * tight;
+    c[5] = true;
+  }
+  return moved;
+}
+
+/**
  * Puts lines from align() where the model found each character when it was asked for exactly these words. `sung` maps a line's number
  * to a second for every character, or undefined where it was not sure. Those go in between, or keep their distance to the nearest one.
  */

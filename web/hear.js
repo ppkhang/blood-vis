@@ -108,6 +108,37 @@ export function bass(level, pluck, hz, loud) {
   return got.sort((a, b) => a[0] - b[0]);
 }
 
+/** Ranges a third of an octave wide: fine enough to tell one vowel from the next, too coarse to see a voice tremble. */
+export const SHAPE = Array.from({ length: 16 }, (_, i) => [200 * 2 ** (i / 3), 200 * 2 ** ((i + 1) / 3)]);
+/**
+ * Sounds the singer holds for half a second or longer, and where the voice comes back after letting go: [from, to, back] in seconds. Those it does not
+ * leave, as the next sound follows without a break, are not in here. `rows` are the SHAPE ranges of the voice alone, `loud` how loud the whole song gets.
+ */
+export function stretched(rows, loud) {
+  const n = rows[0].length, level = new Float32Array(n).map((_, i) => 10 * Math.log10(rows.reduce((e, v) => e + 10 ** (v[i] / 10), 1e-12))), high = Math.max(top(level, 0.95), loud - 20), got = [];
+  const smooth = rows.map(v => v.map((_, i) => { let e = 0; for (let k = -2; k <= 2; k++) e += v[Math.max(0, Math.min(n - 1, i + k))]; return Math.max(e / 5, high - 45); }));
+  // How much the sound changes within a sixth of a second, in dB, however loud it is.
+  const turns = i => { const by = smooth.map(v => v[Math.min(n - 1, i + 5)] - v[Math.max(0, i - 5)]), mean = by.reduce((a, b) => a + b, 0) / by.length; return Math.sqrt(by.reduce((e, x) => e + (x - mean) ** 2, 0) / by.length); };
+  const all = (from, many, is) => { for (let k = from; k < from + many; k++) if (!is(level[k] ?? -120)) return false; return true; };
+  for (let i = 0, from = -1, bad = 0; i <= n; i++) {
+    if (i < n && level[i] > high - 14 && turns(i) < 5.5) { if (from < 0) from = i; bad = 0; continue; }
+    if (from < 0 || ++bad <= 3) continue;
+    const to = i - bad + 1, usual = level.subarray(from, to).reduce((a, b) => a + b, 0) / (to - from), start = from;
+    from = -1; bad = 0;
+    if (to - start < 30) continue;
+    // It may still slide or swell for a moment before it lets go.
+    let end = to;
+    while (end < to + 42 && !all(end, 5, v => v < usual - 8)) end++;
+    if (end === to + 42) continue;
+    for (let k = end, low = level[end]; k < Math.min(n - 8, end + 300); k++) {
+      low = Math.max(high - 40, Math.min(low, level[k]));
+      // Back for good, not the last of an echo.
+      if (level[k] > low + 5 && level.subarray(k, k + 8).filter(v => v > low + 5).length > 5 && level.subarray(k, k + 20).some(v => v > high - 16)) { got.push([start / 60, to / 60, k / 60]); break; }
+    }
+  }
+  return got;
+}
+
 // The same ten ranges vis.wasm uses for the whole song.
 export const TEN = [1, 3, 6, 10, 17, 28, 47, 80, 140, 270, 640].map(b => b * RATE / 2048).map((f, i, all) => [f, all[i + 1]]).slice(0, 10);
 /** What starts in each of the ten ranges of guitars, keys and the rest, and how hard all of it together is struck. */

@@ -45,6 +45,7 @@ export function stop() {
   document.body.classList.remove('reading');
   splitting?.abort();
   song = tube = sound = parts = null;
+  holds = Promise.resolve([]);
   setDrive(1);
   tap?.disconnect();
   tap = null;
@@ -70,6 +71,8 @@ export let drive = 1, mild = false;
 /** The drums and the singer of the file that plays, each heard alone beforehand, or null: then form.js goes by the whole mix. */
 export let parts = null;
 export const setParts = p => { parts = p; };
+/** The sounds the singer of this file holds, once it was split. None if that cannot be done or was stopped. */
+let holds = Promise.resolve([]);
 let splitting;
 export const setDrive = d => { drive = d; mild = d < 0.3; };
 /** The whole file as one channel at 16 kHz, which is what the lyrics model wants. Read once and kept while it plays. */
@@ -112,6 +115,7 @@ async function playFile(file) {
   tell('Splitting voice and drums... Press play to start now.');
   const apart = takeApart(file, end.signal, read => tell(`Splitting voice and drums... ${Math.round(read * 100)}%. Press play to start now.`))
     .catch(e => { console.warn('Could not split the song:', e); return null; }).then(p => { if (song !== file || splitting !== end) return; if (ours()) note.textContent = said; if (!end.signal.aborted) parts = p; });
+  holds = apart.then(() => song === file && parts?.holds || []);
   await Promise.all([readAhead(), apart]);
   if (song === file) document.body.classList.remove('reading');
   if (song !== file || !audio.paused || audio.currentTime) return;
@@ -257,6 +261,8 @@ async function readAhead() {
     ear();
     const first = new Promise(r => { ready = r; });
     worker.postMessage({ song: x, at: $('audio').currentTime, playing: !$('audio').paused });
+    const to = worker;
+    holds.then(h => { if (to === worker && mine === song) to.postMessage({ holds: h }); });
     seek(mine.name, tag, false);
     await first;
   } catch (e) { if (mine === song) say(`Lyrics could not read this file: ${e.message}`); }

@@ -169,14 +169,18 @@ export async function split() {
   const s = new Float32Array(64).fill(1); put(s, sings, 9);
   // A kept split comes back as it was, under a name of its own, and can be thrown away again.
   const [name, other] = await Promise.all([[1, 2, 3], [1, 2, 4]].map(b => nameOf(new Uint8Array(b).buffer)));
-  await keep(name, sings.heard, 1e9);
-  const same = await kept(name), remembers = name !== other && await kept(other) === null && same?.length === sings.heard.length && same.every((v, i) => v === sings.heard[i]);
+  await keep(name, { heard: sings.heard, holds: [[1, 2.5, 3.25]] }, 1e9);
+  const same = await kept(name), remembers = name !== other && await kept(other) === null && String(same?.holds) === '1,2.5,3.25' && same.heard.length === sings.heard.length && same.heard.every((v, i) => v === sings.heard[i]);
   await (await caches.open('splits')).delete(name);
   return { remembers, fast: String(fast) === want, slow: String(slow) === want, leftovers: !none[1] && !none[2], silence: !off[0] && !off[1] && !off[2], jump: s[KICK] === 0, got: [fast, slow, none, off] };
 }
 
 /** The ears for the single tracks, on tracks made here, so every right answer is known. `found` and `right` are shares, `late` is in steps. */
 export async function ears() {
+  const { stretched, SHAPE: shape } = await import('./hear.js');
+  // One sound held for 1.5 s, a rest, and another voice. Then one that runs on into the next sound, which says nothing.
+  const sung = shape.map((_, b) => Float32Array.from({ length: 480 }, (_, i) => i < 30 || (i >= 120 && i < 165) || i >= 420 ? -80 : i < 120 ? -30 - b : i < 200 ? -45 + b : i < 320 ? -30 - b : i % 8 < 4 ? -45 + b : -30 - b)), held = stretched(sung, -10);
+  const stretches = held.length === 1 && Math.abs(held[0][0] - 0.5) < 0.1 && Math.abs(held[0][1] - 2) < 0.1 && Math.abs(held[0][2] - 2.75) < 0.05;
   const { ranges, drums, bass, bassline, rest, KIT, TEN, LOW, PLUCK } = await import('./hear.js'), R = 44100, sec = 24, n = R * sec;
   let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, kit = new Float32Array(n), low = new Float32Array(n), other = new Float32Array(n), want = { kick: [], snare: [], hat: [], crash: [], bass: [], struck: [] };
   const maybe = []; // hats under a crash: nobody could tell
@@ -203,7 +207,8 @@ export async function ears() {
   // The same sounds 50 dB down are what a split leaves of parts that are not there.
   const faint = [kit, other].map(x => x.map(v => v / 316)), [f] = ranges(faint[0], null, 1024, KIT, []), [q] = ranges(faint[1], null, 2048, TEN, []);
   out.leftovers = Object.values(drums(f, loud)).flat().length + rest(q, loud).struck.length;
-  out.ok = !out.leftovers && out.pitch > 0.9 && Object.keys(want).every(x => out[x].found >= 0.9 && out[x].right >= 0.9 && out[x].late < 3);
+  out.stretches = stretches;
+  out.ok = stretches && !out.leftovers && out.pitch > 0.9 && Object.keys(want).every(x => out[x].found >= 0.9 && out[x].right >= 0.9 && out[x].late < 3);
   return out;
 }
 
@@ -260,7 +265,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, sharpen, again: like, led, agreed, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, sharpen, again: like, led, agreed, letGo, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -293,6 +298,13 @@ export async function lyrics() {
   // Found in a later look: what was heard is marked anew, or a held note before it is never the big word.
   const later = sharpen(sharpen([{ line: 0, guess: false, chars: as('ねこがなく', 1, 1).map(c => [...c, 0, 1]) }], new Map([[0, [1, 1.2, 1.4]]])), new Map([[0, [1, 1.2, 1.4, 4, 4.2]]]))[0].chars;
   tests.askedTwice = later.every(c => c.length === 6 && c[5]) && Math.abs(later[3][1] - 4) < 0.01;
+  // After a held sound the next one starts where the voice comes back: unheard ones go there together, a heard one only moves a little, and one far off or a guess not at all.
+  const after = (times, sure, holds = [[1, 2, 3]], guess = false) => letGo([{ line: 0, guess, chars: times.map((t, i) => ['ねこがなく'[i], t, 1, 0, 1, sure[i]]) }], holds)[0].chars.map(c => +c[1].toFixed(2)).join();
+  tests.letGo = after([1, 1.3, 1.5, 4], [1, 0, 0, 1]) === '1,3,3.2,4' && after([1, 1.3, 1.5, 3.2], [1, 0, 0, 1]) === '1,3,3.13,3.2' && after([1, 3.4, 3.6, 4], [1, 1, 0, 1]) === '1,3,3.6,4' && after([1, 1.5, 3.6], [1, 1, 1]) === '1,1.5,3.6'
+    && after([1, 3.8, 4], [1, 1, 1]) === '1,3.8,4' && after([1, 1.3], [1, 0], [[1, 2, 3]], true) === '1,1.3' && after([0, 1.3], [1, 0]) === '0,1.3';
+  // Nothing moved passes what stays: unheard ones further on, or a line that is a guess.
+  const two = (b, guess) => letGo([{ line: 0, chars: [1, 1.3, 1.6].map((t, i) => ['ね', t, 1, 0, 1, !i]) }, { line: 1, guess, chars: b.map(t => ['こ', t, 1, 0, 1]) }], [[1, 2, 3]]).flatMap(l => l.chars.map(c => c[1]));
+  tests.letGoOrder = [two(Array.from({ length: 14 }, (_, i) => 3 + i * 0.3)), two([2.5, 2.8], true), two([3.5, 3.8], true)].every(ts => ts.every((t, i) => !i || t >= ts[i - 1] - 1e-9));
   // Not heard yet, but sung before: the same rhythm, squeezed if the next line starts sooner.
   const beat = (at, times, guess, word = 'ねこがなく') => ({ guess, chars: [...word].map((c, i) => [c, at + times[i], 1, 0, 1]) }), swing = [0, 0.1, 1, 1.1, 2], flatOne = [0, 0.2, 0.4, 0.6, 0.8], near2 = (l, want) => l.chars.every((c, i) => Math.abs(c[1] - want[i]) < 0.01);
   const sungAgain = like([beat(1, swing, false), beat(10, flatOne, true), beat(11, flatOne, true), beat(20, flatOne, false), beat(30, flatOne, true, 'ほかのうた')]);

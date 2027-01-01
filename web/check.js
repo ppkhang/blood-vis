@@ -660,3 +660,12 @@ export async function heart(wasm = 'vis.wasm', song = null, each = 6, names = HE
   await off.startRendering();
   return Object.fromEntries(out.map((o, i) => [names[i], 'step ' + o.steps.join('>') + '  ' + Object.entries(o.sum).map(([k, v]) => k + ' ' + (v / o.n).toFixed(2)).join('  ')]));
 }
+
+/** Whether mildness tells a plucked song with no drums from a dense rock mix, at any volume. */
+export async function mildSongs() {
+  const { mildness, isMild } = await import('./mild.js'), N = 16000 * 20, plucked = new Float32Array(N), loud = (await denseSong(1, 20)).song, off = new OfflineAudioContext(1, N, 16000), src = new AudioBufferSourceNode(off, { buffer: loud });
+  for (let i = 0; i < N; i++) { const t = i / 16000, n = Math.floor(t * 3), f = [220, 262, 330, 392][n % 4]; for (let k = 1; k < 6; k++) plucked[i] += Math.sin(2 * Math.PI * f * k * t) * Math.exp(-(t * 3 - n) * 1.5) * 0.15 / k; }
+  src.connect(off.destination); src.start();
+  const rock = (await off.startRendering()).getChannelData(0), quiet = a => a.map(v => v * 0.2);
+  return { plucked: mildness(plucked), rock: mildness(rock), ok: isMild(plucked) && isMild(quiet(plucked)) && !isMild(rock) && !isMild(quiet(rock)) };
+}

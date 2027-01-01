@@ -1,5 +1,5 @@
 // The song picks the form (Blood), the beat cuts between layouts (here).
-import { analyser, lyrics, songTime } from './sound.js';
+import { analyser, lyrics, songTime, mild } from './sound.js';
 import * as words from './words.js';
 import { newBand, listen, seat, move } from './band.js';
 import { newMemory, remember, recall } from './memory.js';
@@ -52,6 +52,16 @@ const STEPS = [
   { name: 'MAX', bodies: [BLADE, TUNNEL, WAVE], mix: { [BLADE]: [CITY, 0.2], [WAVE]: [BLADE, 0.25] }, prints: [[0, 5, 9, 4], [0, 9, 8, 1], [0, 4, 5, 9]], plans: ['slant', 'thirds', 'rows', 'strips', 'copies', 'windows'], beats: 8, pages: 6 },
   { name: 'PEAK', bodies: [BLADE], mix: { [BLADE]: [MACHINE, 0.3] }, prints: [[0, 3, 1], [0, 9, 3]], plans: ['corners', 'full', 'target'], beats: 16, pages: 9 },
 ];
+// Mild songs have a look of their own: one soft body at a time on a quiet page, printed in lines that shake like strings when
+// the guitar is struck. A new line of singing glides on to the next view, nothing glitches, and all eight steps fit into the first four.
+const MILD = [
+  STEPS[0],
+  { name: 'CALM', bodies: [RIBBON, FLOWER], prints: [[12, 12]], plans: ['full'], beats: 32, pages: 3 },
+  { name: 'SWING', bodies: [FLOWER, WAVE], mix: { [FLOWER]: [RIBBON, 0.3], [WAVE]: [RIBBON, 0.25] }, prints: [[12, 8, 12]], plans: ['full', 'circle'], beats: 32, pages: 3 },
+  { name: 'LIVE', bodies: [WAVE, RIBBON, FLOWER], mix: { [WAVE]: [FLOWER, 0.3], [RIBBON]: [WAVE, 0.35], [FLOWER]: [RIBBON, 0.45] }, prints: [[12, 8, 3]], plans: ['full', 'circle', 'half'], beats: 32, pages: 3 },
+];
+const DUSK = ['f3e9dc 2b3a55 d9785f 8fa89b', '1d2438 f1dfc3 d98a6a 7fa3b5', 'dfe5dd 37474f c2607a d9a441', '2a1f2d eec9b0 b5657b 8fb0a9'].map(hex);
+const steps = () => mild ? MILD : STEPS;
 // Where each step begins in Blood's exact intensity, the same as `edges` in vis.blood.
 const EDGES = [0, 0.12, 0.26, 0.4, 0.54, 0.68, 0.8, 0.9, 1];
 // The top step hits less per drum: it fills the screen, so a slam there moves all of it.
@@ -123,7 +133,7 @@ const FULLSCREEN = `out vec2 uv; void main() { uv = vec2(gl_VertexID & 1, gl_Ver
 const page = program(FULLSCREEN, `
   in vec2 uv; out vec4 o;
   uniform sampler2D form, before; uniform vec2 res; uniform vec3 ink[4]; uniform vec4 box[${MAX}], look[${MAX}]; uniform float kind[${MAX}], shift[${MAX}];
-  uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform sampler2D words; uniform float wordOn, grain, frame; uniform vec2 echo;
+  uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform sampler2D words; uniform float wordOn, grain, frame; uniform vec2 echo, pluck;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   vec4 get(vec2 q) { return textureLod(form, vec2(q.x * res.y / res.x, q.y) + .5, 0.); }
   vec3 tones(vec4 f, int k) {
@@ -153,6 +163,13 @@ const page = program(FULLSCREEN, `
     }
     if (m == 8) { vec4 f = get(q); return f.a > .5 ? ink[(k + (fract(f.b * 12. * grain) < .5 ? 1 : 2)) % 4] : ink[k]; } // contour bands
     if (m == 9) return tones(get((floor(q * 26. * grain) + .5) / 26. / grain), k); // big pixels
+    if (m == 12) { // strings: thicker where the light falls, a few run on across the page
+      float shake = pluck.x * .007 * sin(pluck.y + floor(q.y * 9.) * 2.) * sin(q.x * 7.);
+      vec4 f = get(q + vec2(0, shake)); float y = (q.y + shake + f.b * f.a * .05) * 64., d = abs(fract(y) - .5) * 2., w = fwidth(q.y) * 128.;
+      vec3 c = mix(ink[k], f.r > .62 ? ink[(k + 2) % 4] : ink[(k + 1) % 4], f.a * smoothstep(-w, w, .22 + .7 * f.r - d));
+      float s = abs(fract((q.y + shake * 2.) * 9.) - .5) / 9.;
+      return mix(c, ink[(k + 3) % 4], (1. - f.a) * (1. - smoothstep(.0008, .0008 + fwidth(q.y), s)));
+    }
     if (m == 5) return get(q).a > .5 ? ink[(k + 1) % 4] : ink[k]; // cut-out
     if (m == 6) { // light: glow on the ground colour
       vec4 f = get(q); vec3 c = ink[k] + ink[(k + 1) % 4] * f.a;
@@ -281,6 +298,8 @@ let glitches = [{ mode: 0, till: -9, seed: 0 }, { mode: 0, till: -9, seed: 0 }];
 let looks = [], silent = 0, played = 0;
 // Speed. A hit throws everything into motion in one frame, then it brakes hard and glides, never quite stopping.
 // `flow` is the clock all movement runs on, `rush` how fast it still runs from the last hit, `way` which way the camera turns.
+// `gentle`: the look now on show is the mild one. `glide`: how far the camera still is from its next place. `pluck`: the strings shaking.
+let gentle = false, glide = [0, 0, 0], pluck = 0;
 let flow = 0, rush = 0, way = 1, turn = 0, snap = 0, snapZoom = 0, snapRoll = 0;
 const struck = new Array(10).fill(0);
 // When each thing last happened, for the row of lamps in the lettering.
@@ -292,7 +311,7 @@ export const band = newBand();
 const tint = to => { inks = to; inksAt = now; tints.push({ at: now, tier, inks }); };
 /** Swaps the colours, at most every two seconds: fast full-screen flashes can trigger seizures. */
 function recolour() {
-  if (now - inksAt < (calm.checked ? 4 : 2)) return;
+  if (now - inksAt < (mild ? 16 : calm.checked ? 4 : 2)) return;
   const { set } = looks[tier];
   tint(set[(set.indexOf(inks) + 1) % set.length]);
 }
@@ -339,7 +358,7 @@ function cut(big, then = ago && scenes.filter(x => x.tier === tier && Math.abs(x
   // Dots, pixels and signs get coarser. Only on a cut, since sliding them would shimmer.
   grain = [1.3, 1.05, 0.82, 0.62][Math.min(3, Math.floor(rise * 4))];
   dist = shape === TUNNEL ? 3 : (big ? 0.9 : 1) * (shape === CITY ? 1.7 : shape === MACHINE && tier >= HARD ? 1.25 : shape === WAVE ? 1.3 : shape === BLADE ? 1.2 : 1);
-  const [ground, ...inside] = looks[tier]?.prints ?? STEPS[tier].prints[0], plans = STEPS[tier].plans;
+  const [ground, ...inside] = looks[tier]?.prints ?? steps()[tier].prints[0], plans = steps()[tier].plans;
   let turnOf = shots;
   // Three layouts at a time, from the simple end of the list to the packed one. A passage heard before keeps the one it had.
   plan = then?.plan ?? plans[(Math.round(rise * Math.max(0, plans.length - 3)) + shots % 3) % plans.length];
@@ -350,7 +369,7 @@ function cut(big, then = ago && scenes.filter(x => x.tier === tier && Math.abs(x
   boxes.forEach((b, i) => { b.need = many > 4 && i > many / 2 ? (i - many / 2) / many : -1; });
   const seats = seat(band, boxes.slice(1).map(b => b.at[2] * (b.at[3] || b.at[2])));
   boxes.forEach((b, i) => { b.part = seats[i - 1]; });
-  if (tier > 1) [[0.4, 0.36, 0.09, 0.08], [-0.42, -0.1, 0.06, 0.14], [0.16, -0.4, 0.13, 0.05]].forEach(([x, y, w, h], i) => boxes.push({ ...box(x * a * way, y, w, h, inside[turnOf++ % inside.length], 1 + i % 3, 1.5 + i * 0.5), need: 0.35 + i * 0.22 }));
+  if (tier > 1 && !mild) [[0.4, 0.36, 0.09, 0.08], [-0.42, -0.1, 0.06, 0.14], [0.16, -0.4, 0.13, 0.05]].forEach(([x, y, w, h], i) => boxes.push({ ...box(x * a * way, y, w, h, inside[turnOf++ % inside.length], 1 + i % 3, 1.5 + i * 0.5), need: 0.35 + i * 0.22 }));
   boxes.forEach(b => { b.grown = rise > b.need ? 1 : 0; });
   // Windows fly in one after another, from alternate sides, and brake into place.
   boxes.forEach((b, i) => {
@@ -367,8 +386,8 @@ function cut(big, then = ago && scenes.filter(x => x.tier === tier && Math.abs(x
 function reshape(s, next) {
   if (!looks[tier]) {
     const fit = { [MACHINE]: 1.1 - s[FULL], [BLADE]: 2, [CITY]: 0.4 + s[BASS] * 1.2, [TUNNEL]: 0.4 + s[BUSY], [WAVE]: 0.4 + s[BRIGHT], [RIBBON]: 1 - s[BUSY] * 0.6, [FLOWER]: 2, [LIGHT]: 1 };
-    const order = STEPS[tier].bodies.map(k => [k, fit[k] + rnd() * 0.3]).sort((a, b) => b[1] - a[1]).map(p => p[0]);
-    looks[tier] = { order: order.slice(0, 3), set: [...INKS[tier]].sort(() => rnd() - 0.5).slice(0, 2), prints: pick(STEPS[tier].prints), next: 0 };
+    const order = steps()[tier].bodies.map(k => [k, mild ? rnd() - (k === shape) : fit[k] + rnd() * 0.3]).sort((a, b) => b[1] - a[1]).map(p => p[0]);
+    looks[tier] = { order: order.slice(0, 3), set: mild && looks.find(Boolean)?.set || [...(mild ? DUSK : INKS[tier])].sort(() => rnd() - 0.5).slice(0, 2), prints: pick(steps()[tier].prints), next: 0 };
   }
   const look = looks[tier];
   if (next) look.next++;
@@ -461,6 +480,13 @@ export function step(dt, ear) {
   const s = new Float32Array(blood.memory.buffer, state, 64).slice();
   // The two loudest looks flash too much for this switch, whatever is taken out of them.
   if (still) s[TIER] = Math.min(s[TIER], LIVE);
+  if (mild !== gentle) { gentle = mild; looks = []; scenes = []; tints = []; left = []; ago = 0; cutAt = -9; }
+  // Steps 1 to 7 become 1 to 3, and the exact intensity goes with them.
+  if (mild && s[TIER]) {
+    const at = EDGES.findLastIndex(e => e <= s[POWER]), to = at < 1 ? 0 : 1 + (Math.min(7, at) - 1 + Math.min(1, (s[POWER] - EDGES[at]) / ((EDGES[at + 1] ?? 2) - EDGES[at]))) * 3 / 7;
+    s[TIER] = 1 + Math.floor((s[TIER] - 1) * 3 / 7);
+    if (to) s[POWER] = EDGES[Math.floor(to)] + (EDGES[Math.floor(to) + 1] - EDGES[Math.floor(to)]) * (to % 1);
+  }
   const ease = (v, to, rate) => v + (to - v) * Math.min(1, dt * rate);
 
   silent = s[LEVEL] < 0.01 ? silent + dt : 0;
@@ -484,10 +510,11 @@ export function step(dt, ear) {
   const spot = Math.max(0, EDGES.findLastIndex(e => e <= s[POWER])), place = Math.min(7, spot) + (s[POWER] - EDGES[Math.min(7, spot)]) / (EDGES[Math.min(7, spot) + 1] - EDGES[Math.min(7, spot)]) - 0.5;
   heat = ease(heat, Math.max(0, Math.min(still ? LIVE : tier === 7 ? 7 : MOST + 0.4, tier + 0.6, Math.max(tier - 1, place))), 6);
   rise = changed ? within : ease(rise, within * (still ? 0.5 : 1), 3);
-  rule = { ...STEPS[tier] };
+  rule = { ...steps()[tier] };
   for (const [k, v] of Object.entries(DIALS)) { const i = Math.floor(heat); rule[k] = v[i] + ((v[i + 1] ?? v[i]) - v[i]) * (heat - i); }
-  const soft = tier < 2;
-  if (!looks[tier] && !changed) reshape(s);
+  if (mild) for (const k of ['rush', 'jolt', 'punch', 'loud']) rule[k] *= 0.6;
+  const soft = mild || tier < 2;
+  if (!looks[tier] && !changed) { reshape(s); if (!scenes.length) cut(false); }
   const hits = new Float32Array(blood.memory.buffer, state + HITS * 4, 10);
   // Heavy low parts swing back slowly, light high ones flick.
   // In the singer's own range a syllable strikes like a drum does, so while they sing only a drum or heavy picking counts there.
@@ -514,7 +541,7 @@ export function step(dt, ear) {
   const push = power => { rush = Math.max(rush, power * rule.rush * duck * (still ? 0.3 : 1)); };
   // A pick only counts as guitar while no drum could have been mistaken for it.
   listen(band, { voice: s[VOICE], kick: s[KICK] ? Math.max(0.3, Math.min(1, s[WEIGHT] * 4)) : 0, snare: s[SNARE] ? 1 : 0, hat: s[HAT] ? 1 : 0, guitar: s[STROKE] ? Math.max(0.6, s[BREAK]) : s[RIFF] && now - drumAt > 0.05 ? 0.6 : 0, bass: s[BASS], pitch: s[SHIFT] }, s[BPM] ? s[PHASE] : null, dt);
-  const back = hushed && !s[HUSH];
+  const back = hushed && !s[HUSH] && !mild, was = [yaw, high, roll], cutWas = cutAt;
   hushed = s[HUSH];
   if (s[DROP] && !soft) {
     // Only loud music shatters, flashes and freezes. A milder one opens up and changes scene.
@@ -529,12 +556,12 @@ export function step(dt, ear) {
     cut(hard);
     push(hard ? 2 : 1);
     if (!still && breaks) glitch(0, 5, 0.25);
-  } else if (changed) {
+  } else if (changed && !(mild && tier && now - cutAt < 6)) {
     inksAt = -9;
     reshape(s);
     recolour();
     cut(false);
-  } else if (s[SCENE] === 2 && now - cutAt > (still ? 3 : 0.5)) {
+  } else if (!mild && s[SCENE] === 2 && now - cutAt > (still ? 3 : 0.5)) {
     // The kick is back, or has doubled up: a new form, slammed in.
     reshape(s, true);
     recolour();
@@ -571,13 +598,13 @@ export function step(dt, ear) {
     // The singer turns the pages: each new line is the next one, and coming back after a long rest is a new form.
     // In louder music the drums turn them as well: a big hit a bar or more after the last page, or enough bars.
     // Quiet music leaves it to the singer, until nobody has sung for 8 s. Without a beat, half a second counts as one.
-    const slow = still ? 2 : 1, since = now - cutAt, led = rested < 8, wait = led ? (tier >= HARD ? 6 : 10) : rule.beats * 0.5 * slow + 1.5, late = since > wait + 2 || (since > wait && s[WEIGHT] > 0.2);
+    const slow = still ? 2 : 1, since = now - cutAt, led = rested < 8, wait = mild ? 14 : led ? (tier >= HARD ? 6 : 10) : rule.beats * 0.5 * slow + 1.5, late = since > wait + 2 || (since > wait && s[WEIGHT] > 0.2);
     // The drums change scenes too: a fill lands on the next page, and when the kick leaves the page empties to the bare form.
     const bars = s[BEAT] && beats - cutBeat >= rule.beats * slow, big = s[WEIGHT] > 0.6 && beats - cutBeat >= 4 * slow;
     // In a passage heard before, the pages turn where they did then, on the nearest hit.
     const due = ago && scenes.find(x => x.tier === tier && x.at + ago > cutAt + 0.5 && x.at + ago <= now + 0.07), landed = due && (s[KICK] || s[SNARE] || s[BEAT] || now - ago - due.at > 0.1);
     const turns = ago ? landed || s[SCENE] || late : s[PHRASE] || s[SCENE] || (!soft && since > 3 && (bars || big)) || (!led && (bars || (soft && s[CHORD] && since > 5))) || late;
-    if (since > 1.5 * slow && turns) {
+    if (since > (mild ? 6 : 1.5) * slow && turns) {
       cutBeat = beats;
       pageNo++;
       if (!due && (pageNo >= rule.pages || (s[PHRASE] && rested > 6))) { reshape(s, true); if (loud) { frozenTill = now + 0.1; seed++; } }
@@ -585,6 +612,10 @@ export function step(dt, ear) {
       if (s[SCENE] === 3 || due?.bare) { boxes.length = 1; scenes.at(-1).bare = true; }
     }
   }
+  // A mild song's camera glides to its next place instead of jumping there.
+  if (mild && cutAt !== cutWas) { glide = glide.map((g, i) => g + was[i] - [yaw, high, roll][i]); snap = 0; }
+  glide = glide.map(g => mild ? g * Math.exp(-dt * 1.4) : 0);
+  pluck = Math.max(pluck * Math.exp(-dt * 3.5), s[STROKE] || s[RIFF] ? 1 : s[NOTE] ? 0.45 : 0);
   const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, sung: s[VOICE] > 0.3, power: Math.min(1, rule.loud / 4), force: s[VOICE] > 0.3 ? s[STRAIN] : 0.6 }, W / H, still);
   for (const [n, slot] of [['KICK', KICK], ['SNARE', SNARE], ['HAT', HAT], ['RIFF', RIFF], ['NOTE', NOTE], ['CHORD', CHORD], ['BEAT', BEAT], ['GAP', GAP], ['DROP', DROP]]) if (s[slot]) lamps[n] = now;
   if (build > 0.6) lamps.BUILD = now;
@@ -616,10 +647,10 @@ export function step(dt, ear) {
   // A build-up closes in.
   const far = dist * (shape === TUNNEL ? 1 : rule.far) * (1.08 - s[POWER] * 0.16) * (1 - punch) * (1 - build * 0.35) * (1 + next * 0.12 + snap * snapZoom) * Math.max(1, H / W * 1.1);
   // Inside the tunnel the camera only sways.
-  const facing = shape === TUNNEL ? Math.PI / 2 + Math.sin(yaw) * 0.12 : yaw;
-  eye = [Math.cos(facing) * Math.cos(high) * far, Math.sin(high) * far, Math.sin(facing) * Math.cos(high) * far];
+  const facing = shape === TUNNEL ? Math.PI / 2 + Math.sin(yaw) * 0.12 : yaw + glide[0], up = high + glide[1];
+  eye = [Math.cos(facing) * Math.cos(up) * far, Math.sin(up) * far, Math.sin(facing) * Math.cos(up) * far];
   const bend = still ? 0.3 : 0.6, jolt = (still ? 0.3 : 1) * rule.jolt * (shape === TUNNEL ? 0.15 : shape === CITY || (shape === MACHINE && tier >= HARD) ? 0.4 : 1); // these fill the screen, so a twist turns all of it
-  cam = camera(eye, roll + snap * snapRoll + whip * 0.03 * jolt, 1.7);
+  cam = camera(eye, roll + glide[2] + snap * snapRoll + whip * 0.03 * jolt, 1.7);
 
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(blood.memory.buffer, formAt, FLOATS));
@@ -673,8 +704,9 @@ export function step(dt, ear) {
   gl.uniform1f(page.u('wordOn'), word.on ? word.chorus ? 2 : 1 : 0);
   gl.uniform2f(page.u('res'), W, H);
   // Three colours at first, the fourth from the middle of the step.
-  gl.uniform3fv(page.u('ink'), rise > 0.45 || tier < 1 ? inks : [...inks.slice(0, 9), ...inks.slice(3, 6)]);
+  gl.uniform3fv(page.u('ink'), mild || rise > 0.45 || tier < 1 ? inks : [...inks.slice(0, 9), ...inks.slice(3, 6)]);
   gl.uniform1f(page.u('grain'), grain);
+  gl.uniform2f(page.u('pluck'), pluck * (still ? 0.4 : 1), now * 38 % 6.2832);
   gl.uniform1f(page.u('frame'), 0.002 + rise * 0.009);
   gl.uniform2f(page.u('echo'), tier > 1 && shape !== TUNNEL ? Math.max(0, Math.min(1, (rise - 0.3) * 4)) : 0, tier > 1 && shape !== TUNNEL ? Math.max(0, Math.min(1, (rise - 0.65) * 4)) : 0);
   // Each window moves with the part it follows, and shuts along its shorter side when that part stops. One that spans the page keeps spanning it. The page itself stays put.

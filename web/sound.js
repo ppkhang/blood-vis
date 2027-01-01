@@ -1,5 +1,6 @@
 // Where the sound comes from. Everything ends up in one analyser that form.js reads.
 import { tags, keep } from './lines.js';
+import { isMild } from './mild.js';
 import { videoIn, search, player } from './tube.js';
 const $ = id => document.getElementById(id);
 let ctx, source, stream;
@@ -40,7 +41,8 @@ export function stop() {
   worker?.postMessage({ forget: true });
   ready?.();
   document.body.classList.remove('reading');
-  song = tube = null;
+  song = tube = sound = null;
+  mild = false;
   tap?.disconnect();
   tap = null;
   $('tube').hidden = true;
@@ -59,7 +61,23 @@ function use(node, heard) {
   $('stop').hidden = false;
 }
 
-let fileNode, url, song = null;
+let fileNode, url, song = null, sound = null;
+/** Whether the song playing is a mild one. Only known for files, which can be judged as a whole before they play. */
+export let mild = false;
+export const setMild = on => { mild = on; };
+/** The whole file as one channel at 16 kHz, which is what the lyrics model wants. Read once and kept while it plays. */
+function samples(file) {
+  if (sound?.file !== file) sound = { file, x: (async () => {
+    // shortcut: the whole song is held in memory, so nothing over 20 minutes. Cut it into parts if long mixes need this.
+    const audio = $('audio');
+    if (!audio.duration && !audio.error) await new Promise(r => { audio.addEventListener('loadedmetadata', r, { once: true }); audio.addEventListener('error', r, { once: true }); });
+    if (audio.duration > 1200) return null;
+    const all = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await file.arrayBuffer()), x = all.getChannelData(0).slice();
+    if (all.numberOfChannels > 1) all.getChannelData(1).forEach((v, i) => { x[i] = (x[i] + v) / 2; });
+    return x;
+  })() };
+  return sound.x;
+}
 async function playFile(file) {
   await open();
   stop();
@@ -73,6 +91,10 @@ async function playFile(file) {
   // With lyrics on it starts when all of it was read, so they are right from the first word. The play button starts it sooner.
   // The bar with the progress stays up meanwhile.
   document.body.classList.add('reading');
+  // A file that cannot be judged gets the usual look, and the player says what is wrong with it.
+  const x = await samples(file).catch(() => null);
+  if (song !== file) return;
+  setMild(!!x && isMild(x));
   await readAhead();
   if (song === file) document.body.classList.remove('reading');
   if (song !== file || !audio.paused || audio.currentTime) return;
@@ -204,16 +226,13 @@ async function readAhead() {
   const mine = song;
   try {
     say('Lyrics: reading the song...');
-    const bytes = await mine.arrayBuffer(), tag = tags(new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 1 << 20)));
-    // shortcut: the whole song is held in memory, so nothing over 20 minutes. Cut it into parts if long mixes need lyrics.
-    if ($('audio').duration > 1200) return say('Lyrics: this file is over 20 minutes, too long to read.');
-    // Decoding into a 16 kHz context also brings it down to the rate the model wants.
-    const all = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(bytes), x = all.getChannelData(0).slice();
-    if (all.numberOfChannels > 1) all.getChannelData(1).forEach((v, i) => { x[i] = (x[i] + v) / 2; });
+    const tag = tags(new Uint8Array(await mine.slice(0, 1 << 20).arrayBuffer()));
+    const x = await samples(mine);
+    if (!x) return say('Lyrics: this file is over 20 minutes, too long to read.');
     if (mine !== song || !onPlan) return;
     ear();
     const first = new Promise(r => { ready = r; });
-    worker.postMessage({ song: x, name: mine.name, tag, at: $('audio').currentTime, playing: !$('audio').paused }, [x.buffer]);
+    worker.postMessage({ song: x, name: mine.name, tag, at: $('audio').currentTime, playing: !$('audio').paused });
     await first;
   } catch (e) { if (mine === song) say(`Lyrics could not read this file: ${e.message}`); }
 }

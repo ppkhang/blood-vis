@@ -338,17 +338,17 @@ async function follow({ song, live: length }) {
       }
       if (done && !along) best.lines = await reread(best.s, best.lines, (nth, read) => send({ done: false, nth, read }));
       if (done && !along) {
-        const bare = best.s.lines[0].at === null ? retrace(best.lines, written(best.s.lines)) : best.lines;
+        const read = best.lines, place = holds => best.s.lines[0].at === null ? retrace(read, written(best.s.lines), holds) : read;
         // The voice by itself comes from the splitter, which may take longer than reading.
         if (!holding) {
-          best.lines = await search(bare);
+          best.lines = await search(place([]));
           if (mine !== era) return;
           send({ done: false });
         }
         const holds = await held;
         if (mine !== era) return;
         // From before the search, which may have taken a rhythm from elsewhere for what follows a held sound.
-        best.lines = await search(doubt(bare, holds));
+        best.lines = await search(doubt(place(holds), holds));
         if (mine !== era) return;
         best.lines = again(letGo(best.lines, holds));
       }

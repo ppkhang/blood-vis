@@ -308,10 +308,21 @@ export function again(lines) {
  * Lyrics without times: lines nothing was heard of, in a passage that comes more than once, stand where they stood the other time. Two lines or more that were heard
  * both times have to agree on how much later it is. A time guessed between lines that were heard close by is worth more than one guessed in a long stretch.
  * A line that was only found because it was asked for (`weak`) may be in the wrong place. So where such lines leave no room for another one of `all`, the lyrics
- * as written() gives them, the whole stretch is shared out again.
+ * as written() gives them, the whole stretch is shared out again. One that is nearly all there stays, but without a last character found far behind the rest:
+ * that one may be anything, and would hold up all lines after it. Unless the singer holds the sound before it, as in `holds`.
  */
-export function retrace(lines, all = lines) {
-  const key = l => l.chars.map(c => c[0]).join(''), from = l => l.chars[0][1], to = l => l.chars.at(-1)[1], long = ls => ls.flatMap(l => l.chars).reduce((s, c) => s + c[4], 0), at = new Map(lines.map(l => [l.line, l])), found = new Map();
+export function retrace(heard, all = heard, holds = []) {
+  const key = l => l.chars.map(c => c[0]).join(''), from = l => l.chars[0][1], to = l => l.chars.at(-1)[1], long = ls => ls.flatMap(l => l.chars).reduce((s, c) => s + c[4], 0);
+  const trim = (l, k) => {
+    const sure = l.chars.flatMap((c, i) => c[5] ? [i] : []), [a, b] = sure.slice(-2), first = sure[0], run = (x, y) => l.chars.slice(x, y).reduce((s, c) => s + c[4], 0);
+    if (!l.weak || sure.length < 4 || l.chars[b][1] - l.chars[a][1] < 1 + run(a, b) * 0.22 || holds.some(([s, , back]) => s > l.chars[a][1] - 0.6 && Math.abs(back - l.chars[b][1]) < 0.6)) return l;
+    const each = Math.min(0.2, Math.max(0.08, (l.chars[a][1] - l.chars[first][1]) / run(first, a)));
+    // Only the lines right behind it were held up.
+    return { ...l, trimmed: !!heard[k + 1] && from(heard[k + 1]) - to(l) < 0.5, chars: l.chars.map((c, i) => i > a ? [c[0], l.chars[a][1] + each * run(a, i), ...c.slice(2, 5), false] : c) };
+  };
+  // With the lines that were left out, as they may be known from the other time.
+  const here = new Map(heard.map((l, k) => [l.line, trim(l, k)])), lines = [...all.filter(l => !here.has(l.line)).map(l => ({ ...l, guess: true, gone: true })), ...here.values()].sort((a, b) => a.line - b.line);
+  const at = new Map(lines.map(l => [l.line, l])), found = new Map();
   // How many lines in a row were not heard here.
   const lost = l => { const i = lines.indexOf(l), b = lines.findIndex((x, k) => k >= i && !x.guess); return l.guess ? (b < 0 ? lines.length : b) - 1 - lines.findLastIndex((x, k) => k < i && !x.guess) : 0; };
   for (const l of lines) for (const o of lines) {
@@ -322,23 +333,33 @@ export function retrace(lines, all = lines) {
     for (let k = l.line; same(k); k++) run.push([at.get(k), at.get(k + d)]);
     const lags = run.filter(([a, b]) => !a.guess && !b.guess).map(([a, b]) => from(a) - from(b)), lag = lags.length ? median(lags) : 0, sure = lags.filter(x => Math.abs(x - lag) < 0.6).length;
     if (sure < 2 || sure < lags.length * 0.6) continue;
-    for (const [a, b] of run) if (lost(b) < lost(a) && sure > (found.get(a.line)?.sure ?? 0)) found.set(a.line, { sure, chars: a.chars.map(([c, , ...rest], i) => [c, b.chars[i][1] + lag, ...rest]) });
+    for (const [a, b] of run) if (!b.gone && lost(b) < lost(a) && sure > (found.get(a.line)?.sure ?? 0)) found.set(a.line, { sure, guess: b.guess, chars: a.chars.map(([c, , ...rest], i) => [c, b.chars[i][1] + lag, ...rest]) });
   }
+  // Lines that are not sung here need no room.
+  const sung = ls => long(ls.filter(l => !l.gone || found.has(l.line)));
   let out = lines.map((l, k) => {
     const p = found.get(l.line), a = lines.findLastIndex((x, i) => i < k && !x.guess), b = lines.findIndex((x, i) => i > k && !x.guess);
     // Between the lines that were heard, and with room for the ones that were not.
-    if (!p || (a >= 0 && p.chars[0][1] - to(lines[a]) < long(lines.slice(a + 1, k)) * 0.06 + 0.01)) return l;
+    if (!p || (a >= 0 && p.chars[0][1] - to(lines[a]) < sung(lines.slice(a + 1, k)) * 0.06 + 0.01)) return l;
+    // One that was left out needs more proof before the first line or behind the last one.
+    // shortcut: a chorus that stops halfway for an instrumental ending still gets its other lines. Needs a look at the voice there.
+    if (l.gone && (p.chars[0][1] < 0 || (p.guess && (a < 0 || b < 0)))) return l;
     // A little faster if it would run into the next one.
-    const start = p.chars[0][1], own = p.chars.at(-1)[1] - start, room = b < 0 ? Infinity : (from(lines[b]) - start - long(lines.slice(k + 1, b)) * 0.06) * 0.95;
-    return room < own * 0.7 ? l : { ...l, put: true, chars: own <= room ? p.chars : p.chars.map(([c, t, ...rest]) => [c, start + (t - start) * room / own, ...rest]) };
-  });
+    const start = p.chars[0][1], own = p.chars.at(-1)[1] - start, room = b < 0 ? Infinity : (from(lines[b]) - start - sung(lines.slice(k + 1, b)) * 0.06) * 0.95;
+    return room < own * 0.7 ? l : { ...l, put: true, gone: false, back: l.gone, chars: own <= room ? p.chars : p.chars.map(([c, t, ...rest]) => [c, start + (t - start) * room / own, ...rest]) };
+  }).filter(l => !l.gone).filter((l, k, ls) => !l.back || !k || (ls[k - 1].guess && !ls[k - 1].put) || from(l) > to(ls[k - 1]));
+  // Nearly all there, and with room for all lines between it and those that were heard.
+  const clear = l => {
+    const c = l.chars.slice(0, l.chars.findLastIndex(c => c[5]) + 1), firm = o => o.put || (!o.guess && !o.weak), p = out.findLast(o => o.line < l.line && firm(o)), n = out.find(o => o.line > l.line && firm(o)), room = (a, b) => !a || !b || from(b) - to(a) > long(all.filter(o => o.line > a.line && o.line < b.line)) * 0.08;
+    return l.weak && c.length > 3 && c.filter(c => c[5]).length >= c.length * (c.length > 4 ? 0.8 : 1) && room(p, l) && room(l, n);
+  };
   // Shares what is between two lines. People sing at 0.08 to 0.4 s a character. With more room than that they are put right before the second one.
   const share = (a, b, ls) => { const all = long(ls) + 2, room = (from(b) - to(a)) / all, each = room > 0.4 ? 0.2 : room; let gone = 1; return each < 0.08 ? null : ls.map(l => ({ ...l, guess: true, chars: l.chars.map(([c, , one, cut, size]) => { const t = from(b) - each * (all - gone); gone += size; return [c, t, one, cut, size]; }) })); };
   const between = (firm, todo) => { for (let a = 0, b; a < out.length; a = b) { b = out.findIndex((l, k) => k > a && firm(l)); if (b < 0) break; const ls = firm(out[a]) && todo(out[a], out[b], out.slice(a + 1, b)); if (ls) { out.splice(a + 1, b - a - 1, ...ls); b = a + 1 + ls.length; } } };
-  between(l => l.put || (!l.guess && !l.weak), (a, b, ls) => b.line - a.line - 1 > ls.length && ls.some(l => l.weak) ? (ls = all.filter(l => l.line > a.line && l.line < b.line), share(a, b, ls)) : null);
-  between(l => l.put || !l.guess, (a, b, ls) => ls.length && (a.put || b.put) && !((from(b) - to(a)) / (long(ls) + 2) > 0.4 && from(ls[0]) > to(a) && to(ls.at(-1)) < from(b)) ? share(a, b, ls) : null);
+  between(l => l.put || (!l.guess && !l.weak) || clear(l), (a, b, ls) => (a.trimmed || b.line - a.line - 1 > ls.length) && ls.some(l => l.weak) ? (ls = all.filter(l => l.line > a.line && l.line < b.line), (a.weak || b.weak) && (from(b) - to(a)) / (long(ls) + 2) > 0.4 ? null : share(a, b, ls)) : null);
+  between(l => l.put || !l.guess, (a, b, ls) => ls.length && (a.put || b.put || a.trimmed) && !((from(b) - to(a)) / (long(ls) + 2) > 0.4 && from(ls[0]) > to(a) && to(ls.at(-1)) < from(b)) ? share(a, b, ls) : null);
   // Passages that do not agree with each other could mix up the order.
-  return out.every((l, k) => !k || from(l) > to(out[k - 1])) ? out.map(({ put, ...l }) => l) : lines;
+  return out.every((l, k) => !k || from(l) > to(out[k - 1])) ? out.map(({ put, gone, back, trimmed, ...l }) => l) : heard;
 }
 
 const SAME = 0.6, begins = l => l.chars[0][1], put = (l, t) => ({ ...l, chars: l.chars.map(([c, s, ...rest]) => [c, s + t - begins(l), ...rest]) });

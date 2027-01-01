@@ -326,6 +326,24 @@ export async function lyrics() {
     // Only one line to go by, or lines that do not agree: as it was.
     const alone = [verse(0, 10), verse(1, 12), verse(5, 72, true), verse(6, 73)];
     tests.retraceAlone = JSON.stringify(retrace(alone)) === JSON.stringify(alone);
+    // Found by asking, all but the end, which was only found 2 s later: the end comes along, and the lines after it no longer wait for it. Not in a line that was heard.
+    const sung = (n, ts, weak, sure = ts.map(() => true)) => ({ line: n, guess: false, weak, chars: ts.map((t, i) => ['ねこがなくよ'[i], t, 1, 0, 1, sure[i]]) }), at = ls => ls.map(l => l.chars[0][1]), ends = [12, 12.2, 12.4, 12.6, 12.8, 14.6];
+    const tail = weak => retrace([verse(0, 10), sung(1, ends, weak), verse(2, 14.7, true), asked(verse(3, 15.15), true), verse(4, 15.7)]), cut = tail(true);
+    tests.retraceTail = Math.abs(cut[1].chars[5][1] - 13) < 0.01 && at(cut)[2] < 13.5 && at(cut)[3] < 14.6 && sorted(cut) && tail(false)[1].chars[5][1] === 14.6 && at(tail(false))[2] === 14.7;
+    // Two sounds found behind the gap are no accident.
+    tests.retraceHeld = retrace([verse(0, 10), sung(1, [12, 12.2, 12.4, 12.6, 15, 15.2], true), verse(2, 18)])[1].chars[4][1] === 15;
+    // Nor is one the singer holds the sound before.
+    tests.retraceHold = retrace([verse(0, 10), sung(1, ends, true), verse(2, 14.7, true), verse(4, 15.7)], undefined, [[12.8, 14.3, 14.6]])[1].chars[5][1] === 14.6;
+    // Short but all found: it stays. And with seconds to spare nothing is packed against the next line.
+    const stay = (line, ...rest) => at(retrace([verse(0, 10), sung(1, ends, true), line, ...rest]))[2];
+    tests.retraceStay = stay(sung(2, [14.9, 15.1, 15.3, 15.5], true), verse(3, 17)) === 14.9 && stay(verse(2, 14.7, true), asked(verse(3, 20), true), verse(4, 46)) < 20;
+    // A line left out the second time comes back where the first time says, one that is in neither does not.
+    const whole = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => verse(n, 0, true)), back = retrace([verse(0, 10), verse(1, 12), verse(2, 14), verse(3, 16), verse(5, 70), verse(7, 74), verse(8, 76)], whole);
+    tests.retraceMissing = back.map(l => l.line).join() === '0,1,2,3,5,6,7,8' && Math.abs(at(back)[5] - 72) < 0.01 && back.every(l => !('gone' in l)) && sorted(back);
+    // Not before the song starts, and a verse cut from this recording takes no room.
+    const early = retrace([verse(1, 0.5), verse(2, 3), verse(3, 5), verse(5, 60), verse(6, 62), verse(7, 64), verse(8, 66)], whole), many = Array.from({ length: 20 }, (_, n) => n > 15 ? { ...verse(n - 16, 0, true), line: n } : n > 4 ? { ...verse(n, 0, true), chars: [...'よるのそらをみる' + 'あいうえおかきくけこさし'[n - 5]].map(c => [c, 0, 1, 0, 1, false]) } : verse(n, 0, true));
+    const short = retrace([verse(0, 10), verse(1, 12), verse(2, 14), verse(3, 16), { ...verse(0, 18, true), line: 16 }, { ...verse(1, 22), line: 17 }, { ...verse(2, 24), line: 18 }, { ...verse(3, 26), line: 19 }], many);
+    tests.retraceCut = early[0].line === 1 && Math.abs(at(short)[4] - 20) < 0.01;
   }
   tests.letGoOrder = [two(Array.from({ length: 14 }, (_, i) => 3 + i * 0.3)), two([2.5, 2.8], true), two([3.5, 3.8], true)].every(ts => ts.every((t, i) => !i || t >= ts[i - 1] - 1e-9));
   // Not heard yet, but sung before: the same rhythm, squeezed if the next line starts sooner.

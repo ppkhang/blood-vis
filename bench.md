@@ -518,6 +518,21 @@ Tried and left out: asking for the whole unheard stretch at once, in the mix and
 
 Not solved: the fast English part from 150 to 164 s is still shared out evenly, so a line there can be about a second off.
 
+### A last sound found far too late
+
+On Khang's screen a line of the fast part of GO ON DOLL kept its last but one sound for 2 s, as the last ones were found at 154.1 s instead of about 152.4 s. All lines behind it waited. Such a lone find in a line that was only found by asking no longer counts, a line that is nearly all there stays as a fixed point, and chorus lines that were left out can come back from the other chorus. Same reader, before and after:
+
+| | Before | After | |
+|---|---|---|---|
+| GO ON DOLL, end of that line | 153.1 s | 152.5 s | 152.5 s in the one read that heard it well |
+| the line two after it | 155.3 s | 154.7 s | heard at 154.3 s in that read |
+| second chorus, sound moved by 5 ms | 167.1 s | 164.0 s | sung at about 164.0 s |
+| lines that were missing | 2 | 1 | the last line of the chorus is back, at 189.7 s |
+| YOUNG GIRL A with hidden times, end of a line | 96.22 s | 95.64 s | 95.63 s |
+| the line after it | 96.42 s | 96.16 s | 96.15 s |
+
+Larping did not change (read before the last corrections). Made-up songs, 2000: 37 lines got more than a second better, 17 worse. A chorus that stops halfway for an instrumental ending would still show its other lines.
+
 ### Line starts from the singer's pauses (tried, not built in)
 
 Lines nothing was heard of could start where the singer comes back after a pause. Tested on the split voice: lines with known times were hidden, three, five and eight in a row, and placed again. Mean distance from the known start:

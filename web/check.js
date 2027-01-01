@@ -170,6 +170,36 @@ export async function split() {
   return { fast: String(fast) === want, slow: String(slow) === want, leftovers: !none[1] && !none[2], silence: !off[0] && !off[1] && !off[2], jump: s[KICK] === 0, got: [fast, slow, none, off] };
 }
 
+/** The ears for the single tracks, on tracks made here, so every right answer is known. `found` and `right` are shares, `late` is in steps. */
+export async function ears() {
+  const { ranges, drums, bass, bassline, rest, KIT, TEN, LOW, PLUCK } = await import('./hear.js'), R = 44100, sec = 24, n = R * sec;
+  let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, kit = new Float32Array(n), low = new Float32Array(n), other = new Float32Array(n), want = { kick: [], snare: [], hat: [], crash: [], bass: [], struck: [] };
+  const maybe = []; // hats under a crash: nobody could tell
+  const add = (x, t, long, f) => { for (let i = 0, at = Math.round(t * R); i < long * R && at + i < n; i++) x[at + i] += f(i / R); };
+  const kick = (t, v = 1) => { want.kick.push(t); let p = 0; add(kit, t, 0.25, s => { p += 2 * Math.PI * (50 + 110 * Math.exp(-s * 40)) / R; return v * 0.5 * (Math.sin(p) * Math.exp(-s * 16) + (rnd() - 0.5) * Math.exp(-s * 400)); }); };
+  const snare = (t, v = 1) => { want.snare.push(t); add(kit, t, 0.3, s => v * (0.3 * Math.sin(1200 * s) * Math.exp(-s * 25) + 0.35 * (rnd() - 0.5) * Math.exp(-s * 14))); };
+  const bright = (t, v, fade, long) => { let a = 0, b = 0; add(kit, t, long, s => { const x = rnd() - 0.5, y = x - a; a = x; const z = y - b; b = y; return v * z * Math.exp(-s * fade); }); };
+  for (let bar = 0; bar < 10; bar++) { const t = 0.5 + bar * 2; // 120 a minute
+    if (bar < 6) { [0, 0.75, 1, 1.25].forEach(b => kick(t + b)); [0.5, 1.5].forEach(b => snare(t + b)); for (let i = 0; i < 8; i++) { if (i % 4 !== 2) (bar % 4 ? want.hat : maybe).push(t + i / 4); bright(t + i / 4, 0.12, 30, 0.15); } }
+    else for (let i = 0; i < 20; i++) kick(t + i / 10, 0.7 + 0.3 * rnd()); // ten a second, more than vis.wasm can follow
+    if (bar % 4 === 0) { want.crash.push(t); bright(t, 0.3, 2.5, 1.8); } }
+  // A bass that is struck twice, then slides. Chords of four strings, every other one exactly on a kick.
+  const notes = []; for (let i = 0; i < 20; i++) { const t = 0.5 + i, f = [41.2, 55, 73.4, 49][i % 4]; notes.push([t, f], [t + 0.5, f * 1.5]); let p = 0; add(low, t, 0.97, s => { const g = s < 0.5 ? f : f * 1.5; p += 2 * Math.PI * g / R; const a = Math.min(1, s * 200, (0.97 - s) * 60); return 0.3 * a * (Math.sin(p) + 0.5 * Math.sin(2 * p) + 0.3 * Math.sin(3 * p)); }); }
+  want.bass = notes.map(x => x[0]);
+  for (let i = 0; i < 40; i++) { const t = 0.5 + i * 0.5 + (i % 2) * 0.125; want.struck.push(t); [196, 247, 330, 494].forEach((f, k) => { for (let h = 1; h < 8; h++) { const a = rnd() * 6; add(other, t + k * 0.006, 0.45, s => 0.07 / h * Math.sin(2 * Math.PI * f * h * s + a) * Math.min(1, s * 400) * Math.exp(-s * 5)); } }); }
+  const loud = -12, [k] = ranges(kit, null, 1024, KIT, []), [[l]] = ranges(low, null, 4096, LOW, []), [[pl]] = ranges(low, null, 2048, PLUCK, []), [ten] = ranges(other, null, 2048, TEN, []), hz = bassline(low), b = bass(l, pl, hz, loud), got = { ...drums(k, loud), bass: b, struck: rest(ten, loud).struck }, out = {};
+  for (const [name, right] of Object.entries(want)) {
+    const g = got[name].map(x => x[0] / 60), off = right.flatMap(t => { const m = g.filter(x => Math.abs(x - t) < 0.06); return m.length ? [(m[0] - t) * 60] : []; }).sort((x, y) => x - y);
+    out[name] = { found: +(off.length / right.length).toFixed(2), right: +(g.filter(x => (name === 'hat' ? [...right, ...maybe] : right).some(t => Math.abs(x - t) < 0.06)).length / (g.length || 1)).toFixed(2), late: +(off[off.length >> 1] ?? 99).toFixed(1) };
+  }
+  out.pitch = +(notes.filter(([t, f]) => b.some(x => Math.abs(x[0] / 60 - t) < 0.06 && Math.abs(Math.log2(x[2] / f)) < 0.05)).length / notes.length).toFixed(2);
+  // The same sounds 50 dB down are what a split leaves of parts that are not there.
+  const faint = [kit, other].map(x => x.map(v => v / 316)), [f] = ranges(faint[0], null, 1024, KIT, []), [q] = ranges(faint[1], null, 2048, TEN, []);
+  out.leftovers = Object.values(drums(f, loud)).flat().length + rest(q, loud).struck.length;
+  out.ok = !out.leftovers && out.pitch > 0.9 && Object.keys(want).every(x => out[x].found >= 0.9 && out[x].right >= 0.9 && out[x].late < 3);
+  return out;
+}
+
 /** The dense mix, loud and quiet: how many of each thing Blood finds, and how many it makes up. */
 export async function dense(volumes = [1, 0.25, 0.05]) {
   return Object.fromEntries(await Promise.all(volumes.map(async volume => {

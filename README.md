@@ -66,7 +66,8 @@ The speech model only knows Japanese. If no lyrics are found, only the Japanese 
 | `vis_tests.blood`, `form_tests.blood` | Tests, run by every build |
 | `web/form.js` | Scenes, layouts, colours and glitches |
 | `web/sound.js`, `web/tube.js` | Where the sound comes from, YouTube |
-| `web/parts.js`, `web/split.js` | Splits a song file into voice and drums and listens to each alone |
+| `web/parts.js`, `web/split.js` | Splits a song file into drums, bass, voice and the rest, and keeps what was heard in each |
+| `web/hear.js` | Finds the kicks, snares, hats, crashes, bass notes and strokes in the single tracks |
 | `web/mild.js` | Scores how hard a whole song file drives before it plays: that sets how high its looks can go, and the mildest songs get a quiet look of their own |
 | `web/look.js`, `web/listen.js`, `web/lines.js`, `web/words.js` | Lyrics: finding them online, reading the song, matching, showing |
 | `bench.md` | Measurements |

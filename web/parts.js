@@ -1,8 +1,12 @@
 // The drums and the singer of a song file, each heard alone before it plays. split.js fills this in, form.js reads it by song time.
 export const RATE = 44100, STEP = 1 / 60;
+import { TEN, drums, bass, bassline, rest } from './hear.js';
+/** Slots past the ones vis.wasm has, only there for a song that was taken apart: a crash, the bass's notes, pitch (0 to 1 over its range) and level, what guitars, keys and the rest strike and how loud they stay, and what starts in each of their ten ranges. */
+export const CRASH = 64, BASSED = 65, DEEP = 66, LOWS = 67, STRUCK = 68, STAYS = 69, TENS = 70, SLOTS = 80;
 const KICK = 0, SNARE = 1, HAT = 2, LEVEL = 3, WEIGHT = 32, SCENE = 34, VOICE = 25, SHIFT = 26, STRAIN = 27, PHRASE = 10, MOVED = 11, BENT = 18, HOLDS = 19;
-/** What is kept: the slot in vis.wasm, who it is about (0 drums, 1 singer), and whether it is there for one frame only. */
-export const WIDE = [[KICK, 0, 1], [SNARE, 0, 1], [HAT, 0, 1], [WEIGHT, 0], [SCENE, 0, 1], [VOICE, 1], [SHIFT, 1], [STRAIN, 1], [PHRASE, 1, 1], [MOVED, 1, 1], [BENT, 1], [HOLDS, 1]];
+/** What is kept: the slot in vis.wasm, who it is about (0 drums, 1 singer, 2 only what `fillIn` writes), and whether it is there for one frame only. */
+export const WIDE = [[KICK, 0, 1], [SNARE, 0, 1], [HAT, 0, 1], [WEIGHT, 0], [SCENE, 0, 1], [VOICE, 1], [SHIFT, 1], [STRAIN, 1], [PHRASE, 1, 1], [MOVED, 1, 1], [BENT, 1], [HOLDS, 1],
+  [CRASH, 2, 1], [BASSED, 2, 1], [DEEP, 2], [LOWS, 2], [STRUCK, 2, 1], [STAYS, 2], ...TEN.map((_, k) => [TENS + k, 2, 1])];
 const at = slot => WIDE.findIndex(w => w[0] === slot), part = v => Math.max(0, Math.min(1, v));
 
 /** How loud each step is, in dB. */
@@ -30,6 +34,23 @@ export function finish(heard, level, mix) {
   return heard;
 }
 
+/** Writes down what hear.js finds in the drums, the bass and the rest. `rows` are its measurements, `low` the sound of the bass. */
+export function fillIn(heard, { kit, deep, pluck, ten }, low, mix) {
+  const wide = WIDE.length, n = heard.length / wide, set = (slot, i, v) => { const o = i * wide + at(slot); if (i < n) heard[o] = Math.max(heard[o], v); }, hits = (slot, list) => list.forEach(([i, v]) => set(slot, i, v));
+  for (let i = 0; i < n; i++) for (const slot of [KICK, SNARE, HAT, WEIGHT]) heard[i * wide + at(slot)] = 0;
+  const d = drums(kit, mix), hz = bassline(low), notes = bass(deep, pluck, hz, mix), r = rest(ten, mix);
+  hits(KICK, d.kick); hits(SNARE, d.snare); hits(HAT, d.hat); hits(CRASH, d.crash); hits(BASSED, notes); hits(STRUCK, r.struck); r.ten.forEach((list, k) => hits(TENS + k, list.map(([i]) => [i, 1])));
+  // vis.wasm weighs a drum for a few frames as well.
+  for (const [i, v] of d.size) for (let k = 0; k < 4; k++) set(WEIGHT, i + k, v);
+  const tuned = notes.map(x => x[2]).filter(Boolean).sort((a, b) => a - b), from = tuned[Math.floor(tuned.length * 0.05)] ?? 40, span = Math.max(1, Math.log2((tuned[Math.floor(tuned.length * 0.95)] ?? 80) / from)), full = [Math.max(loud(deep), mix - 20), Math.max(loud(r.full), mix - 20)];
+  let pitch = 0.5, k = 0;
+  for (let i = 0; i < n; i++) {
+    while (k < notes.length && notes[k][0] <= i) { if (notes[k][2]) pitch = part(Math.log2(notes[k][2] / from) / span); k++; }
+    set(DEEP, i, pitch); set(LOWS, i, part(1 + (deep[i] - full[0]) / 24)); set(STAYS, i, part(1 + (r.full[i] - full[1]) / 24));
+  }
+  return heard;
+}
+
 /** Puts what was heard at second `t` into the frame `s`. What lasts one frame comes exactly once however fast the screen is, and not at all after a jump. */
 export function put(s, song, t) {
   const now = Math.min(song.heard.length / WIDE.length, Math.floor(t / STEP)) - 1, from = now >= song.last && now - song.last < 15 ? song.last : now;
@@ -40,6 +61,16 @@ export function put(s, song, t) {
     let v = once ? 0 : song.heard[now * WIDE.length + i];
     if (once) for (let k = from + 1; k <= now; k++) v = Math.max(v, song.heard[k * WIDE.length + i]);
     s[slot] = v;
+  });
+}
+
+/** How close the next kick and the next snare are, 0 to 1 over the last quarter of a second. Only ones that come after a rest: fast drums leave no time to wind up. */
+export function ahead(song) {
+  const wide = WIDE.length, far = 15;
+  return [KICK, SNARE].map(slot => {
+    const hit = i => song.heard[i * wide + at(slot)] > 0;
+    for (let d = 1; d <= far; d++) if (hit(song.last + d)) { for (let k = 1; k <= 18; k++) if (hit(song.last + d - k)) return 0; return (1 - d / (far + 1)) ** 2; }
+    return 0;
   });
 }
 

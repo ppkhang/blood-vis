@@ -1,5 +1,5 @@
 // The song picks the form (Blood), the beat cuts between layouts (here).
-import { analyser, lyrics, songTime, mild } from './sound.js';
+import { analyser, lyrics, songTime, mild, lively } from './sound.js';
 import * as words from './words.js';
 import { newBand, listen, seat, move } from './band.js';
 import { newMemory, remember, recall } from './memory.js';
@@ -298,8 +298,8 @@ let glitches = [{ mode: 0, till: -9, seed: 0 }, { mode: 0, till: -9, seed: 0 }];
 let looks = [], silent = 0, played = 0;
 // Speed. A hit throws everything into motion in one frame, then it brakes hard and glides, never quite stopping.
 // `flow` is the clock all movement runs on, `rush` how fast it still runs from the last hit, `way` which way the camera turns.
-// `gentle`: the look now on show is the mild one. `glide`: how far the camera still is from its next place. `pluck`: the strings shaking.
-let gentle = false, glide = [0, 0, 0], pluck = 0;
+// `gentle`: what the look on show is for, 1 a mild song and 2 a lively one. `glide`: how far the camera still is from its next place. `pluck`: the strings shaking.
+let gentle = 0, glide = [0, 0, 0], pluck = 0;
 let flow = 0, rush = 0, way = 1, turn = 0, snap = 0, snapZoom = 0, snapRoll = 0;
 const struck = new Array(10).fill(0);
 // When each thing last happened, for the row of lamps in the lettering.
@@ -483,11 +483,14 @@ export function step(dt, ear) {
   const s = new Float32Array(blood.memory.buffer, state, 64).slice();
   // The two loudest looks flash too much for this switch, whatever is taken out of them.
   if (still) s[TIER] = Math.min(s[TIER], LIVE);
-  if (mild !== gentle) { gentle = mild; looks = []; scenes = []; tints = []; left = []; ago = 0; cutAt = -9; }
-  // Steps 1 to 7 become 1 to 3, and the exact intensity goes with them.
-  if (mild && s[TIER]) {
-    const at = EDGES.findLastIndex(e => e <= s[POWER]), to = at < 1 ? 0 : 1 + (Math.min(7, at) - 1 + Math.min(1, (s[POWER] - EDGES[at]) / ((EDGES[at + 1] ?? 2) - EDGES[at]))) * 3 / 7;
-    s[TIER] = 1 + Math.floor((s[TIER] - 1) * 3 / 7);
+  const mood = mild ? 1 : lively ? 2 : 0;
+  if (mood !== gentle) { gentle = mood; looks = []; scenes = []; tints = []; left = []; ago = 0; cutAt = -9; }
+  // Steps 1 to 7 become 1 to 3, and the exact intensity goes with them. Lively songs keep the usual looks and cuts of those three.
+  if (mood && s[TIER]) {
+    // Lively ones get to LIVE where the song is HARD, mild ones only at its very top.
+    const down = step => Math.min(3.99, mild ? 1 + (step - 1) * 3 / 7 : 1.3 + (step - 1) * 0.65);
+    const at = EDGES.findLastIndex(e => e <= s[POWER]), to = at < 1 ? 0 : down(Math.min(7, at) + Math.min(1, (s[POWER] - EDGES[at]) / ((EDGES[at + 1] ?? 2) - EDGES[at])));
+    s[TIER] = Math.floor(down(s[TIER]));
     if (to) s[POWER] = EDGES[Math.floor(to)] + (EDGES[Math.floor(to) + 1] - EDGES[Math.floor(to)]) * (to % 1);
   }
   const ease = (v, to, rate) => v + (to - v) * Math.min(1, dt * rate);

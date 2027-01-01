@@ -1,6 +1,6 @@
 // Where the sound comes from. Everything ends up in one analyser that form.js reads.
 import { tags, keep } from './lines.js';
-import { isMild } from './mild.js';
+import { mood } from './mild.js';
 import { videoIn, search, player } from './tube.js';
 const $ = id => document.getElementById(id);
 let ctx, source, stream;
@@ -42,7 +42,7 @@ export function stop() {
   ready?.();
   document.body.classList.remove('reading');
   song = tube = sound = null;
-  mild = false;
+  setMood('hard');
   tap?.disconnect();
   tap = null;
   $('tube').hidden = true;
@@ -62,9 +62,9 @@ function use(node, heard) {
 }
 
 let fileNode, url, song = null, sound = null;
-/** Whether the song playing is a mild one. Only known for files, which can be judged as a whole before they play. */
-export let mild = false;
-export const setMild = on => { mild = on; };
+/** Whether the song playing is a mild one, or mild but lively. Only known for files, which can be judged as a whole before they play. */
+export let mild = false, lively = false;
+export const setMood = m => { mild = m === 'mild'; lively = m === 'lively'; };
 /** The whole file as one channel at 16 kHz, which is what the lyrics model wants. Read once and kept while it plays. */
 function samples(file) {
   if (sound?.file !== file) sound = { file, x: (async () => {
@@ -94,7 +94,7 @@ async function playFile(file) {
   // A file that cannot be judged gets the usual look, and the player says what is wrong with it.
   const x = await samples(file).catch(() => null);
   if (song !== file) return;
-  setMild(!!x && isMild(x));
+  setMood(x ? mood(x) : 'hard');
   await readAhead();
   if (song === file) document.body.classList.remove('reading');
   if (song !== file || !audio.paused || audio.currentTime) return;

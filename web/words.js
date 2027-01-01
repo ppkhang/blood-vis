@@ -142,12 +142,12 @@ function place({ text, chorus, big, fold = 0, run = [text], nth = 0, lead = fals
     const { each, all: only } = sounds(text), round = i => Math.max(0, each.findLastIndex(([from]) => i >= from)), inside = i => each.some(([from, n]) => i >= from && i < from + n);
     const climb = stairs(text, lead);
     tall = !across && !key && !run.some(t => sounds(t).all || stairs(t, lead)) && each.length < 2 && line % 10 < 3 && run.every(t => /^[^\p{Script=Latin}0-9]{2,7}$/u.test(t));
-    const shapes = tall ? [fold && m > 4 ? 'columns' : 'tall'] : turn < m ? ['rows', 'split'] : [...(big2 ? ['mid', m > 1 && !narrow && 'uneven', 'mid'] : ['edge', 'tags', 'mid', part && aspect > 1 ? 'strip' : 'tags']), ...(fold && m > 4 ? ['rows', 'split'] : [])].filter(Boolean);
+    const shapes = tall ? [fold && m > 4 ? 'columns' : 'tall'] : turn < m ? ['rows', 'rows', 'split'] : [...(big2 ? ['mid', m > 1 && !narrow && 'uneven', 'mid'] : ['edge', 'tags', 'mid', part && aspect > 1 ? 'strip' : 'tags']), ...(fold && m > 4 ? ['rows', 'rows', 'split'] : [])].filter(Boolean);
     // A key word fills the page, and the rest of its phrase stands small over and under it.
     const fill = key && !each.length && !climb, style = part ? line >>> 5 : 0, roll = Math.floor(rnd() * shapes.length);
     // A few words of a chorus may fill the page with themselves, row over row.
     const stack = part && chorus && !key && !climb && !each.length && turn === m && !fold && m > 1 && all < 6 && aspect > 1 && (line >>> 7) % 3 === 0;
-    const shape = fill ? 'fill' : stack ? 'stack' : only ? 'jump' : each.length > 1 ? 'hop' : climb && turn === m ? 'steps' : shapes[((part ? part.seed : roll) + nth) % shapes.length];
+    const shape = fill ? 'fill' : stack ? 'stack' : only ? 'jump' : each.length > 1 ? 'hop' : climb && turn === m ? 'steps' : shapes[((part ? part.seed + (line >>> 3) % 97 : roll) + nth) % shapes.length];
     // Some stairs go in black and white squares.
     if (shape === 'tags' || shape === 'strip') tile = c.map(() => true);
     // One letter after the other on a band that runs across the whole page.
@@ -162,7 +162,7 @@ function place({ text, chorus, big, fold = 0, run = [text], nth = 0, lead = fals
     if (look === 1 && two && !narrow) tile = c.map((_, i) => i >= turn);
     // Some parts slant, some phrases climb or sink a little, and letters of uneven size each stand in their own way.
     if (part && face === FONT && !tile && (part.seed >>> 11) % 3 === 0 && ['mid', 'rows', 'split', 'fill', 'stack'].includes(shape)) slant = 0.22;
-    if (part && shape === 'mid' && (line >>> 9) % 3 === 0) tilt = (line >>> 12) % 2 ? 0.12 : -0.12;
+    if (part && shape === 'mid' && (line >>> 9) % 6 === 0) tilt = (line >>> 12) % 2 ? 0.12 : -0.12;
     if (part && shape === 'uneven') turned = c.map(() => span(-0.14, 0.14));
     const shift = span(0.2, 0.8), highest = [0, 1].map(r => Math.max(1, ...more.filter((_, i) => (i < turn ? 0 : 1) === r)));
     // Every character's middle, in letters. Then the box around them says how big it can be, and how much room is left to move.
@@ -174,8 +174,9 @@ function place({ text, chorus, big, fold = 0, run = [text], nth = 0, lead = fals
     const box = [0, 1].map(d => { const half = i => (d ? tall ? wide[i] : more[i] : tall ? more[i] : wide[i]) / 2, a = Math.min(...spots.map((s, i) => s[d] - half(i))), b = Math.max(...spots.map((s, i) => s[d] + half(i))); return { mid: (a + b) / 2, long: b - a }; });
     spots = spots.map(s => [s[0] - box[0].mid, s[1] - box[1].mid]);
     size = Math.min({ fill: 1, mid: 0.62, edge: 0.3, tall: 0.42, columns: 0.3, rows: 0.36, split: 0.42, tags: 0.17, strip: 0.15, stack: 0.4, uneven: 0.56, steps: 0.4, hop: 0.5, jump: 0.36 }[shape] * cap * loud, 0.86 * aspect / box[0].long, 0.86 / box[1].long);
-    const way = ((part ? part.seed : line) >>> 4) % 3, far = run.length > 1 ? nth / (run.length - 1) * 2 - 1 : span(0.4, 1) * (rnd() < 0.5 ? -1 : 1), free = [0.9 * aspect - box[0].long * size, 0.9 - box[1].long * size].map(f => Math.max(0, f) / 2);
-    middle = [free[0] * 0.85 * (tall ? -far : way === 2 && run.length > 1 ? nth % 2 * 2 - 1 : far), free[1] * (shape === 'edge' ? Math.sign(way === 1 ? far : -far) || 1 : 0.8 * (way === 1 && !tall ? far : -far))];
+    // The pieces of a line stand side by side or under each other. Corner to corner is for one line in six.
+    const line6 = (line >>> 4) % 6, way = run.length > 1 && !tall ? ['row', 'row', 'pile', 'pile', 'sway', 'corner'][line6] : 'corner', still = ((line >>> 14) % 5 - 2) / 2.5, far = run.length > 1 ? nth / (run.length - 1) * 2 - 1 : span(0.4, 1) * (rnd() < 0.5 ? -1 : 1), free = [0.9 * aspect - box[0].long * size, 0.9 - box[1].long * size].map(f => Math.max(0, f) / 2);
+    middle = [free[0] * 0.85 * (tall ? -far : way === 'sway' ? nth % 2 * 2 - 1 : way === 'pile' ? still * 0.5 : far), free[1] * (shape === 'edge' ? Math.sign(way === 'row' ? still : -far) || 1 : 0.8 * (way === 'row' ? still : -far))];
     if (shape === 'split') {
       // One half in each corner, so that the picture is free between them.
       size = Math.min(0.42 * cap * loud, 0.88 * aspect / Math.max(...rows));

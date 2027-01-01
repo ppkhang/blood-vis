@@ -397,3 +397,28 @@ A frame counts as crowded when three or more colours each fill at least a tenth 
 - Larping 17.8 % of frames before, 3.1 % after. YOUNG GIRL A 6.0 and 2.6 %.
 - Usual change and top tenth stay: Larping 12.2 / 39.7 and 12.6 / 39.6, YOUNG GIRL A 15.8 / 41.2 and 14.6 / 40.0.
 - The worst layouts were `thirds`, `slant` and `rows`, whose windows each had another ground colour.
+
+## Hearing each track, and calmer scenes (2027-01-01)
+
+`hear.js` reads the finished tracks instead of vis.wasm. vis.wasm waits 0.14 s after a hit, so it misses fast drums.
+
+| | Larping: whole song / old split / now | YOUNG GIRL A | BALALAIKA (no drums) |
+|---|---|---|---|
+| Kicks | 424 / 234 / 534 | 641 / 544 / 901 | 611 / 191 / 1 |
+| Snares | 57 / 143 / 134 | 211 / 411 / 531 | 368 / 1 / 5 |
+| Bass notes, strokes of the rest | 476, 495 | 496, 463 | 383, 767 |
+
+- On tracks made in `check.js` (`ears()`) it finds all hits and at most 3% are wrong. Real songs have no answer sheet.
+- Strokes fall on a drum as often as chance (19 against 18%, 32 against 33%), so the drums do not leak into them.
+- Splitting Larping took 89 s on the built-in chip, the old version 97 s right after it.
+
+Scenes, 60 s each, one run, old against new (one of the two YOUNG GIRL A runs from 60 s is left out of the table: 0.59 big changes a second, 0 of 8 repeats):
+
+| | New forms a minute | Scenes that look like one of the last minute | Usual change, top tenth | Big changes a second |
+|---|---|---|---|---|
+| Larping from 40 s | 25 to 14 | 10 of 35 to 2 of 17 | 13.9, 40.1 to 12.7, 39.2 | 0.91 to 1.0 |
+| YOUNG GIRL A from 60 s | 8 to 7 | 5 of 18 to 0 of 7 | 17.4, 39.4 to 18.2, 45.3 | 0.86 to 1.32 |
+| YOUNG GIRL A from 130 s | 13 to 7 | 10 of 24 to 1 of 8 | 22.7, 45 to 16.7, 36.6 | 1.09 to 0.91 |
+| BALALAIKA from 60 s | 6 to 5 | 2 of 7 to 1 of 7 | 0.5, 5.2 to 0.3, 3.6 | 0.05 to 0.04 |
+
+Flashes a second at worst in `film('chorus')`: 6.5 and 5.5, 4.5 to 7.5 before. Lyric lines in pieces that run corner to corner: 151 to 56 of 300 made-up ones.

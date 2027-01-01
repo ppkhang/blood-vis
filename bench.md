@@ -107,6 +107,25 @@ So about 15% less movement between hits with the hits kept. It is not rest: 0 to
 
 Left alone: word timing. The speaker is 47 ms behind what the page hears on this PC, so words already come about 50 ms before the voice, and hits land with the sound.
 
+## Splitting voice and drums off a song (side chat, 2027-01-01)
+
+Tried in a test page, not in the app. HTDemucs (MIT), mostly in half precision, 117 MB. One song only: 少女レイ, 9Lana cover, 290 s long.
+
+- Time: 34 s on the RX 5500M plus 2 to load, 212 s on the built-in chip (older, slower version). The page cannot pick the card: Chrome has to be on High performance in Windows.
+- All of it in half precision breaks the drums. Its worker needs `numThreads` 1, 4 hung.
+
+vis.wasm on the whole mix against the split tracks:
+
+| | Mix | Split |
+|---|---|---|
+| VOICE over 0.3 while nobody sings | 31% | 0% |
+| Drum hits in rests that raise VOICE | 67 of 184 | 0 of 184 |
+| Kicks with no drum there | 24% | 7% |
+| Snares with no drum there | 22% | 7% |
+| VOICE under 0.3 while they sing | 14% | 19% |
+
+The split tracks also decide what is right here, so they look better than they are. Not tested: other songs, memory while the lyrics are read, reading lyrics from the voice alone. There is no guitar track.
+
 ## Lyrics speed test (2026-12-31)
 
 Ryzen 5 4600H, RX 5500M 4 GB, Chrome started with `--force_high_performance_gpu` (without it Chrome picks the built-in graphics).

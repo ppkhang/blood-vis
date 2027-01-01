@@ -31,6 +31,25 @@ Average picture change per 1/30 s on a 96x54 copy:
 - instagram.com/reel/DhD2GDLIkDS, fast: 97 95 41 34 30 21 19 20 18 18 16 ... 8. Full speed in one frame, hard brake, long glide, sometimes a wind-up before the cut.
 - instagram.com/reel/Df8UwjnzxRq, quiet: 1 to 4 at rest, 13 to 18 for one or two frames on a note. Fixed panels, one sound each.
 
+Eight more, every shown frame, 72 px wide, no sound (2027-01-01). Cuts a second, then the change at a cut and 1, 2 and 3 frames later:
+
+| Clip | Cuts/s | At a cut | What it does |
+|---|---|---|---|
+| DhnbwxhBLed | 1.5 | 57, 9, 9, 9 | A tutorial: repeated basic shapes, radial blur, posterize, toner. Copies blended by screen and hard mix, broken lines turned in 3D |
+| DgLI36JI-AU | 1.9 | 60, 22, 20, 21 | Same four colours all through, roles swapped at cuts. The figure stays while everything around it changes |
+| DhhzhfqtFN1 | 1.3 | 61, 16, 11, 9 | A word at a time, black and white page in turn, figure in front of the letters, each word moves like its meaning |
+| DhZnTEJpMyT | 0.4 | 27, 9, 6, 7 | Few cuts, all of it drifts. Words on cards and along the frame, around the picture. Blur for a few frames at a cut |
+| Dg4GZkYMhG4 | 0.9 | 66, 27, 14, 21 | Typed out in one calm strip while the picture breaks. Frame changes shape: strip, square, circle. Black pauses |
+| DdRD1l_NH7_ | 1.1 | 46, 9, 19, 10 | A flat colour, a texture and a typeface for each phrase. Tiny word, then a huge one |
+| DfmK6hhiuQW | 1.0 | 57, 20, 16, 12 | Starts nearly empty, fills for 1 to 2 s, wipes to black for a frame or two, starts again. Red is the only colour |
+| DflxxrphTpC | 0 | | No cuts in 8 s. Slow camera, only the words come and go, built from strokes |
+| Blood Vis, chorus of 少女レイ, 24 s | 1.2 | 77, 20, 16, 19 | Steps CALM to LIVE. Page colour changed 32 times, several unrelated sets |
+| Blood Vis, verse of it, 14 s | 0.6 | 66, 15, 15, 11 | Steps CALM and SWING |
+
+So pace and hardness of our cuts match. The difference is in the scene: ours are full from the first frame, the form sits in the middle with words laid over it, and colours come from unrelated sets.
+
+A muted player gives the visuals silence, so they stay on STILL. To test quietly, send the sound through a gain of 0 instead.
+
 Not measured yet: https://www.youtube.com/watch?v=DDL3-xC-Aro (Khang's spare).
 
 ## Lyrics speed test (2026-12-31)

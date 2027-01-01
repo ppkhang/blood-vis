@@ -60,6 +60,9 @@ export function titles(name, { title = '', artist = '' } = {}) {
   return out.filter(t => { const k = plain(t); return k.length > 1 && !seen.has(k) && seen.add(k); }).slice(0, 5);
 }
 
+/** Whether a site's song goes by the name looked for. Searching for the artist also brings their other songs. */
+export const sameSong = (song, names) => { const k = plain(song ?? ''); return !!k && plain(names[0] ?? '').startsWith(k) && names.some(n => plain(n) === k); };
+
 /** Lyrics as [{ at, text }], `at` null when the lyrics carry no times. */
 export function linesOf({ syncedLyrics, plainLyrics }) {
   const lines = [];
@@ -351,7 +354,7 @@ export function plan(heard, eager, lines) {
   return all.map((p, i) => ({ ...p, out: Math.min(all[i + 1]?.at - 0.03 || Infinity, Math.max(p.at + 0.9, p.times.at(-1) + 1.1)) })).filter(p => p.out - p.at > 0.12);
 }
 
-/** Asks again when a site does not answer: after 1 and then 3 seconds, until `found` says another site has it. Not once 10 have gone by: a site that hangs would only keep the song waiting. What it refuses (4xx) it will refuse again, except when it says "too many" (429). */
+/** Asks again when a site does not answer: after 1 and then 3 seconds, until `found` says another site has it. Not once `most` ms have gone by: a site that hangs would only keep the song waiting. What it refuses (4xx) it will refuse again, except when it says "too many" (429). */
 export async function patient(ask, found, rest = [1000, 3000], most = 10000) {
   const began = performance.now();
   for (let i = 0; ; i++) {
@@ -363,14 +366,14 @@ export async function patient(ask, found, rest = [1000, 3000], most = 10000) {
   }
 }
 /** Asks all `sites` at once for these titles, each site one title after another. Once one of them has something the rest stop trying again, and get `grace` ms to finish. `counts` says which lyrics are good enough for that. Returns what each had, and how many were `down`. */
-export async function askAll(sites, names, { pause = 300, grace = 2000, rest, counts = () => true } = {}) {
+export async function askAll(sites, names, { pause = 300, grace = 2000, rest, most, counts = () => true } = {}) {
   const found = new AbortController(), late = new AbortController();
   let down = 0;
   const all = await Promise.all(sites.map(async ask => {
     const got = new Map();
     for (const q of names) {
       if (late.signal.aborted) break;
-      try { for (const s of await patient(() => ask(q, late.signal), found.signal, rest)) got.set(s.id, s); } catch { down++; break; }
+      try { for (const s of await patient(() => ask(q, late.signal), found.signal, rest, most)) got.set(s.id, s); } catch { down++; break; }
       await new Promise(r => setTimeout(r, pause));
     }
     if ([...got.values()].some(counts) && !found.signal.aborted) { found.abort(); setTimeout(() => late.abort(), grace); }

@@ -208,7 +208,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn, short, show, data, reset, sounds } = await import('./words.js'), { titles, tags, patient, askAll, linesOf, align, slide, keep, sharpen, again: like, plan } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset, sounds } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, sharpen, again: like, plan } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -303,6 +303,8 @@ export async function lyrics() {
   tests.patient = (await Promise.all([asked(''), asked('503', ''), asked('timed out', '429', ''), asked('500', '500', '500', ''), asked('404', ''), asked('hangs', '')])).join() === 'ok1,ok2,ok3,down3,down1,down1';
   // Once one site has lyrics, one that keeps failing is not asked again and one that hangs is cut off. With nothing found, the failing one gets all its tries.
   const sites = async (has, counts) => { let tries = 0; const t = performance.now(), { all, down } = await askAll([async () => has ? [{ id: 1 }] : [], async () => { tries++; throw new Error('503'); }, (q, late) => has && !counts ? new Promise((_, no) => late.addEventListener('abort', () => no(late.reason))) : []], ['a'], { pause: 1, grace: 30, rest: [200, 1], ...(counts && { counts }) }); return [all[0].length, down, tries, performance.now() - t < 150].join(); };
+  // Another song by the same artist is no answer.
+  tests.sameSong = ['Tokyo Night', 'TOKYO NIGHT', 'Summer Song', 'Some One', 'Tokyo', ''].map(s => +sameSong(s, ['Tokyo Night Some One', 'Tokyo Night', 'Some One'])).join('') === '110000';
   tests.oneIsEnough = await sites(true) === '1,2,1,true' && await sites(false) === '0,1,3,false' && await sites(true, s => s.timed) === '1,1,3,false';
   // Stairs only where they mean something: down for falling, up for flying and on the way into a chorus.
   const slope = (text, more = {}) => { reset(); show([{ ...ph(text, 1, 3), ...more }], 2, 0.3, {}, 1.78, true); const c = []; for (let i = 0; i < data.length; i += 8) if (data[i + 6] === 1) c.push([data[i], data[i + 1]]); return c.at(-1)[0] - c[0][0] < 0.01 ? 0 : Math.sign(Math.round((c.at(-1)[1] - c[0][1]) * 100)); }, lined = plan([], [], ['かぜがふく', 'ねこがなく', 'いぬがなく', 'あめがふる', 'ねこがなく', 'いぬがなく'].map((t, k) => ({ guess: false, chars: [...t].map((c, i) => [c, k * 4 + i * 0.3, 1, 0, 1]) })));

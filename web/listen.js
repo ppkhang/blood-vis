@@ -1,7 +1,7 @@
 // The lyrics ear, in its own thread: reads a whole song file ahead of the music with ReazonSpeech k2-v2, looks the lyrics up
 // on lrclib.net, and sends back which word to show when, better and better as it gets further.
 import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
-import { titles, patient, linesOf, align, written, slide, sharpen, again, plan } from './lines.js';
+import { titles, askAll, linesOf, align, written, slide, sharpen, again, plan } from './lines.js';
 
 const RATE = 16000, WINDOW = 8, EDGE = 0.5, PAD = 0.5, MATCH = 0.3;
 ort.env.wasm.wasmPaths = { wasm: new URL('./models/lib/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href };
@@ -151,28 +151,21 @@ async function find(h, ask) {
 const wait = ms => new Promise(r => setTimeout(r, ms));
 /** Everything that might be this song. Only guessed titles are sent, one after another, as the service asks. */
 /** Lyrics from lrclib.net, which often has times. */
-async function lrclib(q) {
-  const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, { headers: { 'Lrclib-Client': 'music-visualizer' }, signal: AbortSignal.timeout(15000) });
+const until = late => AbortSignal.any([AbortSignal.timeout(15000), late]);
+async function lrclib(q, late) {
+  const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, { headers: { 'Lrclib-Client': 'music-visualizer' }, signal: until(late) });
   if (!res.ok) throw new Error(res.status);
   return (await res.json()).filter(r => !r.instrumental && (r.syncedLyrics || r.plainLyrics)).map(r => ({ id: r.id, from: 'LRCLIB', long: r.duration, lines: linesOf(r) }));
 }
 /** VocaDB, and UtaiteDB for cover singers, which runs on the same software. Songs by their exact name, never with times. */
-const vocadb = (host, from) => async q => {
-  const res = await fetch(`https://${host}/api/songs?${new URLSearchParams({ query: q, nameMatchMode: 'Exact', maxResults: 5, sort: 'FavoritedTimes', fields: 'Lyrics', lang: 'Default' })}`, { signal: AbortSignal.timeout(15000) });
+const vocadb = (host, from) => async (q, late) => {
+  const res = await fetch(`https://${host}/api/songs?${new URLSearchParams({ query: q, nameMatchMode: 'Exact', maxResults: 5, sort: 'FavoritedTimes', fields: 'Lyrics', lang: 'Default' })}`, { signal: until(late) });
   if (!res.ok) throw new Error(res.status);
   return (await res.json()).items.flatMap(s => s.lyrics.filter(l => l.translationType === 'Original' && l.value).map(l => ({ id: host + l.id, from, long: s.lengthSeconds, lines: linesOf({ plainLyrics: l.value }) })));
 };
 /** What every site has for these titles. A site that does not answer is left out and counted in `down`: the others, or the model alone, will do. */
-async function lookUp(name, tag) {
-  let down = 0;
-  const found = await Promise.all([lrclib, vocadb('vocadb.net', 'VocaDB'), vocadb('utaitedb.net', 'UtaiteDB')].map(async ask => {
-    const got = new Map();
-    for (const q of titles(name, tag)) {
-      try { for (const s of await patient(() => ask(q))) got.set(s.id, s); } catch { down++; break; }
-      await wait(300);
-    }
-    return [...got.values()];
-  }));
+async function lookUp(name, tag, timed) {
+  const { all: found, down } = await askAll([lrclib, vocadb('vocadb.net', 'VocaDB'), vocadb('utaitedb.net', 'UtaiteDB')], titles(name, tag), { counts: s => !timed || s.lines[0]?.at != null });
   // The same lyrics are often there many times over. The first site to have them gets the credit.
   const all = new Map();
   for (const s of found.flat()) { const k = s.lines.map(l => l.text).join('') + (s.lines[0]?.at != null); if (s.lines.length && (all.get(k)?.from ?? s.from) === s.from) all.set(k, s); }
@@ -246,7 +239,7 @@ async function follow({ song, live: length, name, tag }) {
     }
     postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, guess: !!(best && guess), sheet: !!(best && (deaf || !guess)), from: best?.s.from, score: best?.score ?? 0, tried: sheets.length, online, words: heard.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf });
   };
-  const looked = lookUp(name, tag).then(({ found: s, down }) => {
+  const looked = lookUp(name, tag, along).then(({ found: s, down }) => {
     online = { found: s.length, down };
     // Without times, lyrics say nothing about what comes next.
     sheets = along ? s.filter(x => x.lines[0]?.at != null) : s;

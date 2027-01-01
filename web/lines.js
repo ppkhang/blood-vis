@@ -351,13 +351,30 @@ export function plan(heard, eager, lines) {
   return all.map((p, i) => ({ ...p, out: Math.min(all[i + 1]?.at - 0.03 || Infinity, Math.max(p.at + 0.9, p.times.at(-1) + 1.1)) })).filter(p => p.out - p.at > 0.12);
 }
 
-/** Asks again when a site does not answer: after 1 and then 3 seconds. Not once 10 have gone by: a site that hangs would only keep the song waiting. What it refuses (4xx) it will refuse again, except when it says "too many" (429). */
-export async function patient(ask, rest = [1000, 3000], most = 10000) {
+/** Asks again when a site does not answer: after 1 and then 3 seconds, until `found` says another site has it. Not once 10 have gone by: a site that hangs would only keep the song waiting. What it refuses (4xx) it will refuse again, except when it says "too many" (429). */
+export async function patient(ask, found, rest = [1000, 3000], most = 10000) {
   const began = performance.now();
   for (let i = 0; ; i++) {
     try { return await ask(); } catch (e) {
       if (i >= rest.length || performance.now() - began > most || /^4(?!29)\d\d$/.test(e.message)) throw e;
-      await new Promise(r => setTimeout(r, rest[i]));
+      if (!found?.aborted) await new Promise(r => { setTimeout(r, rest[i]); found?.addEventListener('abort', r, { once: true }); });
+      if (found?.aborted) throw e;
     }
   }
+}
+/** Asks all `sites` at once for these titles, each site one title after another. Once one of them has something the rest stop trying again, and get `grace` ms to finish. `counts` says which lyrics are good enough for that. Returns what each had, and how many were `down`. */
+export async function askAll(sites, names, { pause = 300, grace = 2000, rest, counts = () => true } = {}) {
+  const found = new AbortController(), late = new AbortController();
+  let down = 0;
+  const all = await Promise.all(sites.map(async ask => {
+    const got = new Map();
+    for (const q of names) {
+      if (late.signal.aborted) break;
+      try { for (const s of await patient(() => ask(q, late.signal), found.signal, rest)) got.set(s.id, s); } catch { down++; break; }
+      await new Promise(r => setTimeout(r, pause));
+    }
+    if ([...got.values()].some(counts) && !found.signal.aborted) { found.abort(); setTimeout(() => late.abort(), grace); }
+    return [...got.values()];
+  }));
+  return { all, down };
 }

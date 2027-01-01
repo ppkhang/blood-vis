@@ -482,4 +482,20 @@ In the real page the line Khang pointed at starts at 34.35 s (32.93 s without th
 | 6 s | 34.33 s | 36.92 s |
 | wound back later | 34.33 s | 36.92 s |
 
-Not solved: a sound stretched inside a word. The last character of that line is shown at 35.05 s and is probably sung near 36 s. Not checked by ear.
+### When the same song reads differently
+
+A second clip of Khang's screen showed the line at 32.8 s again. The reader's answer for soft words hangs on chance: the same file, moved by one sample or with noise nobody hears, gave other times, and browsers differ by more than that. The 34.35 s above was luck: the words were never heard there, a rhythm was copied from the second time the line is sung. Loading a saved split was also stopped by pressing play early, so then nothing was known about held sounds.
+
+Now what was "heard" inside a held sound is dropped (`doubt()`), the words behind it are only looked for from when the voice is back, five times from slightly different starts, and go where most agree. A saved split is always used.
+
+Start of that line in eight versions of the sound (as it is, 0.6% quieter, moved by 1, 40, 80 and 120 samples, two kinds of faint noise):
+
+| | Before | Now |
+|---|---|---|
+| Song split | 32.65 to 34.35 s | 34.35 s in all eight (three of them measured again after the last small changes) |
+| Not split | 32.65 to 33.24 s, or 34.76 s | 33.8 to 34.2 s in three of the four measured, still 33.24 s in one |
+| Last character of the line, split | 32.71 to 35.05 s | 35.4 to 36.1 s, sung at about 36.2 s |
+
+Six songs, lines with a character moved by more than 0.1 s: this one 2, 少女レイ 1, BALALAIKA acoustic 1, YOUNG GIRL A 1, Larping and the なとり cover 0. Asking five times everywhere was tried: 40 s more for this song, and one character 4 s off. Songs split before are split again once.
+
+Not solved: without a split, which is when play is pressed before the first one is done, the line may still be a second early.

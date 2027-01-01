@@ -217,6 +217,32 @@ export function align(lines, heard, done, front = done, given = null) {
   return { score: kept / m, shift, lines: out.map((l, line) => ({ ...l, line })).filter(l => l.chars.length && l.chars[0].t !== undefined).map(l => ({ line: l.line, guess: !!l.guess, chars: l.chars.map(c => [c.c, c.t, 1, c.cut, c.size]) })) };
 }
 
+/** Where in `all` the first character after a held sound is, or -1. Heard right where the sound begins, so that is the held one. Any after it that were not heard were only put there. */
+function behind(all, from) {
+  const i = all.findIndex(c => c[1] > from + 0.25);
+  let own = all.findLastIndex((c, j) => (i < 0 || j < i) && c[5] && c[1] > from - 0.12 && c[1] <= from + 0.25);
+  // Nobody sings that fast: a whole word in no time is the held sound taken for the end of it.
+  const first = all.findLastIndex((c, j) => j < own && c[5]);
+  if (first >= 0 && first < own - 1 && all[own][1] - all[first][1] < all.slice(first, own).reduce((s, c) => s + c[4], 0) * 0.05) own = first;
+  return own >= 0 && own + 1 < all.length ? own + 1 : i;
+}
+/**
+ * Nothing new is sung while a sound is held, and over six songs nothing clearly heard ever was. So what was "heard" there is not, and `soon`, the last
+ * thing in a character, says from when on it can be looked for. To be asked again, before letGo().
+ */
+export function doubt(lines, holds) {
+  const out = lines.map(l => l.guess ? l : { ...l, chars: l.chars.map(c => [...c]) }), all = out.flatMap(l => l.chars), sure = new Set(out.filter(l => l.guess).flatMap(l => l.chars));
+  for (const [from, to, back] of holds) {
+    const i = behind(all, from), c = all[i];
+    if (!c || !i || sure.has(c) || all[i - 1][1] < from - 0.6 || c[1] > back + 0.5) continue;
+    // Heard after the sound let go: softly sung, and it may stay.
+    if (c[5] && c[1] > to - 0.1) continue;
+    for (let k = i; k < all.length && !sure.has(all[k]) && all[k][1] < back + (k - i) * 0.06; k++) all[k][5] = false;
+    c[6] = back;
+  }
+  return out;
+}
+
 /**
  * After a sound the singer holds, the next character starts where the voice comes back. `holds` are [from, to, back], in seconds, from the voice alone.
  * One that was not heard goes there, with those behind it. One that was heard only moves a little, as the model tends to hear soft starts late.
@@ -225,21 +251,21 @@ export function letGo(lines, holds) {
   // Lines that are a guess stay where they are, and nothing is pushed past them.
   const moved = lines.map(l => l.guess ? l : { ...l, chars: l.chars.map(c => [...c]) }), fixed = new Set(), all = moved.flatMap(l => l.guess ? l.chars.map(c => { const x = [...c.slice(0, 5), true]; fixed.add(x); return x; }) : l.chars);
   for (const [from, , back] of holds) {
-    let i = all.findIndex(c => c[1] > from + 0.25);
-    // Heard right where the sound begins, so that is the held one. Any after it that were not heard were only put there.
-    const own = all.findLastIndex((c, j) => (i < 0 || j < i) && c[5] && c[1] > from - 0.12 && c[1] <= from + 0.25);
-    if (own >= 0 && own + 1 < all.length) i = own + 1;
-    const held = all[i - 1], c = all[i];
+    const due = all.findIndex(c => c[6] === back), i = due < 0 ? behind(all, from) : due, held = all[i - 1], c = all[i];
     // The held sound has to be one that was found around there, or the words are somewhere else altogether.
-    if (!c || !held || fixed.has(c) || held[1] < from - 0.6) continue;
+    if (!c || !held || fixed.has(c) || held[1] < from - 0.6 || held[1] >= back) continue;
     const off = back - c[1];
-    if (c[5] ? off < -0.15 && off > -0.5 : off < 0 && off > -0.6) { c[1] = back; continue; }
-    if (c[5] || off <= 0) continue;
+    // Doubted and not found again: wherever it is now, somebody only put it there.
+    const lost = !c[5] && c[6] === back;
+    if (!lost && (c[5] ? off < -0.15 && off > -0.5 : off < 0 && off > -0.6)) { c[1] = back; continue; }
+    if (!lost && (c[5] || off <= 0)) continue;
     // Those after it that were not heard either come along, closer together if the next one that was heard leaves less room.
     const end = all.findIndex((x, j) => j > i && (x[5] || x[1] >= back + 3)), run = all.slice(i, end < 0 ? undefined : end), room = (all[end]?.[1] ?? Infinity) - back, long = run.at(-1)[1] - c[1] + run.at(-1)[4] * 0.1;
     if (room < run.length * 0.06) continue;
-    const at = c[1], tight = Math.min(1, room / long);
-    for (const x of run) x[1] = back + (x[1] - at) * tight;
+    const at = c[1], tight = Math.min(1, room / long), whole = run.reduce((s, x) => s + x[4], 0);
+    // Never later than its share of the time there is: what was guessed before may have been far too slow.
+    let said = 0;
+    for (const x of run) { x[1] = back + (said ? Math.min((x[1] - at) * tight, room * said / whole) : 0); said += x[4]; }
     c[5] = true;
   }
   return moved;
@@ -259,9 +285,9 @@ export function sharpen(lines, sung) {
     if (known.length < enough(l.chars.length)) return l;
     last = end;
     const run = (x, y) => l.chars.slice(x, y).reduce((s, c) => s + c[4], 0);
-    return { ...l, guess: false, chars: l.chars.map(([c, t, one, cut, size], i) => {
+    return { ...l, guess: false, chars: l.chars.map(([c, t, one, cut, size, , soon], i) => {
       const a = known.findLast(x => x <= i), b = known.find(x => x >= i), near = a ?? b;
-      return [c, a !== undefined && b !== undefined && a < b ? found[a] + (found[b] - found[a]) * run(a, i) / run(a, b) : found[near] + t - l.chars[near][1], one, cut, size, known.includes(i)];
+      return [c, a !== undefined && b !== undefined && a < b ? found[a] + (found[b] - found[a]) * run(a, i) / run(a, b) : found[near] + t - l.chars[near][1], one, cut, size, known.includes(i), ...soon ? [soon] : []];
     }) };
   });
 }

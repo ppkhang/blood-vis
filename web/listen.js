@@ -1,7 +1,7 @@
 // The lyrics ear, in its own thread: reads a whole song file ahead of the music with ReazonSpeech k2-v2, looks the lyrics up
 // on lrclib.net, and sends back which word to show when, better and better as it gets further.
 import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
-import { align, written, slide, sharpen, again, led, agreed, letGo, plan } from './lines.js';
+import { align, written, slide, sharpen, again, led, agreed, doubt, letGo, plan } from './lines.js';
 
 const RATE = 16000, WINDOW = 8, EDGE = 0.5, STEP = WINDOW - 2 * EDGE, PAD = 0.5, MATCH = 0.3;
 // Of a song that is easy to hear nearly every line gets placed (97% in the one tried), of a hard one about half (45 to 67% in three).
@@ -157,6 +157,8 @@ async function find(h, ask, all) {
 
 const peak = x => x.reduce((a, v) => Math.max(a, Math.abs(v)), 0), level = x => { const loud = peak(x); return loud ? x.map(v => v * 0.9 / loud) : x; };
 const wait = ms => new Promise(r => setTimeout(r, ms));
+/** The second that two or more of these agree on, and more than half, give or take 0.4, as [second], or undefined. */
+const most = ts => { const near = ts.map(t => ts.filter(x => Math.abs(x - t) < 0.4).sort((a, b) => a - b)).sort((a, b) => b.length - a.length)[0]; return near?.length > Math.max(1, ts.length / 2) ? [near[near.length >> 1]] : undefined; };
 let era = 0, at = 0, playing = true, model;
 /** Takes what the page found online for the song being read. */
 let answer;
@@ -169,7 +171,7 @@ async function follow({ song, live: length }) {
   const along = live = length ? { x: song = new Float32Array(Math.ceil(length * RATE)), there: new Uint8Array(Math.ceil(length * 10)) } : null;
   const mine = ++era, long = song.length / RATE, todo = [], reading = () => ({ heard: [], eager: [], ears: new Map(), asked: new Map() }), first = reading(), { heard, eager } = first;
   letIn?.([]);
-  let holding = [];
+  let holding = null;
   const held = new Promise(r => { letIn = r; }).then(h => holding = h), searched = new Map();
   let sheets = [], best = null, deaf = null, locked = false, chosen = null, online = null;
   for (let t = 0; t < long - 1; t += STEP) todo.push(t);
@@ -193,14 +195,15 @@ async function follow({ song, live: length }) {
    * Only up to the second `until`, and what was asked before is remembered.
    */
   const search = async (lines, until = Infinity) => {
-    const later = [], all = lines.flatMap(l => l.chars.map(([c, t, , , size, sure], i) => ({ line: l.line, i, k: number.get(c), t, size, known: sure || l.guess, guess: l.guess })));
+    const later = [], all = lines.flatMap(l => l.chars.map(([c, t, , , size, sure, soon = 0], i) => ({ line: l.line, i, k: number.get(c), t, size, soon, known: sure || l.guess, guess: l.guess })));
     const spare = (a, b) => all[b].t - all[a].t - all.slice(a, b).reduce((s, c) => s + c.size, 0) * 0.22;
     // One character all alone, with lost ones before it and a wide gap on both sides, may be anything. Most likely it is sung right before the next one.
+    // So may one with lost ones before it and no time to sing those.
     const alone = all.filter((c, k) => {
       const a = all.findLastIndex((x, i) => i < k && x.known), n = all[k + 1];
-      return c.known && !c.guess && a >= 0 && a < k - 1 && n?.line === c.line && n.known && spare(a, k) > 1 && spare(k, k + 1) > 1;
+      return c.known && !c.guess && a >= 0 && a < k - 1 && (c.t - all[a].t < all.slice(a, k).reduce((s, x) => s + x.size, 0) * 0.05 || (n?.line === c.line && n.known && spare(a, k) > 1 && spare(k, k + 1) > 1));
     });
-    for (const c of alone) { c.known = false; c.was = c.t; c.t = all[all.indexOf(c) + 1].t - c.size * 0.22; }
+    for (const c of alone) { const n = all[all.indexOf(c) + 1]; c.known = false; c.was = c.t; if (n?.line === c.line) c.t = n.t - c.size * 0.22; }
     for (let a = 1, b; a < all.length; a = b + 1) {
       b = a;
       if (all[a].known) continue;
@@ -211,16 +214,26 @@ async function follow({ song, live: length }) {
       const lost = all.slice(a, b + 1);
       // Not its turn yet: as if nothing had been doubted.
       if (to + 1.5 > until) { for (const c of lost) if (c.was !== undefined) c.t = c.was; continue; }
-      const ask = all.slice(Math.max(0, a - 3), b + 4).filter(c => !c.guess && c.t > start && c.t < to + 1.5);
-      const key = [start, to, ...ask.map(c => c.k + (c.known ? '@' + c.t.toFixed(1) : ''))].map(x => x.toFixed?.(1) ?? x).join();
-      if (!searched.has(key)) searched.set(key, (await find(await hear(level(song.slice(start * RATE, (to + 1.5) * RATE))), ask.map(c => c.known ? { k: c.k, lo: c.t - start - 0.4, hi: c.t - start + 0.4 } : { k: c.k, lo: from - start, hi: to - start }), true)).map(f => f && [f[0] + start, f[1]]));
+      const ask = all.slice(Math.max(0, a - 3), b + 4).filter(c => !c.guess && c.t > start && c.t < to + 1.5), early = c => all.indexOf(c) > b ? to - 0.4 : Math.max(from, ...lost.slice(0, lost.indexOf(c) + 1).map(x => x.soon - 0.1));
+      const key = [start, to, ...ask.map(c => c.k + (c.known ? '@' + c.t.toFixed(1) : c.soon ? '>' + c.soon.toFixed(1) : ''))].map(x => x.toFixed?.(1) ?? x).join();
+      // Words that are not there at all come to -3 to -5, the right ones mostly to more than -2. But behind a held sound they are often too soft to be
+      // clear, and what the model makes of those hangs on where the sound starts, even by a hundredth of a second. So there, and where something heard was
+      // doubted above, they are asked for four times more and go where most agree. Not everywhere: that took 40 s more on one song, and was wrong once.
+      const after = lost.some(c => c.soon), soft = after || lost.some(c => c.was !== undefined), tries = [], asked = lost.filter(c => c.k), clear = found => asked.reduce((s, c) => s + (found[ask.indexOf(c)]?.[1] ?? SKIP), 0) / asked.length >= SURE;
+      if (!searched.has(key)) {
+        for (const sooner of [0, 0.15, 0.35, 0.5, 0.7]) {
+          const s = Math.max(0, start - sooner);
+          tries.push((await find(await hear(level(song.slice(s * RATE, (to + 1.5) * RATE))), ask.map(c => c.known ? { k: c.k, lo: c.t - s - 0.4, hi: c.t - s + 0.4 } : { k: c.k, lo: early(c) - s, hi: Math.max(to, c.t) - s }), true)).map(f => f && [f[0] + s, f[1]]));
+          // Lets messages in.
+          await wait(0);
+          if (mine !== era) return lines;
+          if (!after && (!soft || clear(tries[0]))) break;
+        }
+        // One with nothing found behind it was only pushed to the end.
+        searched.set(key, tries[1] ? ask.map((_, i) => most(tries.filter(f => f[i]?.[1] > SKIP + 0.5 && (i + 1 === ask.length || f[i + 1])).map(f => f[i][0]))) : clear(tries[0]) ? tries[0] : []);
+      }
       const found = searched.get(key);
-      // Lets messages in.
-      await wait(0);
-      if (mine !== era) return lines;
-      // Words that are not there at all come to -3 to -5, the right ones mostly to more than -2.
-      const asked = lost.filter(c => c.k);
-      if (asked.reduce((s, c) => s + (found[ask.indexOf(c)]?.[1] ?? SKIP), 0) / asked.length >= SURE) for (const c of asked) {
+      if (asked.some(c => found[ask.indexOf(c)])) for (const c of asked) {
         const f = found[ask.indexOf(c)];
         if (f) { c.t = f[0]; c.known = true; }
       } else later.push([all[a - 1], lost, to, all[b + 1]]);
@@ -230,10 +243,10 @@ async function follow({ song, live: length }) {
     for (const [p, lost, to, q] of later) {
       const rest = lost.filter(c => c.line === p.line), [same] = lines.filter(l => l.line !== p.line && text.get(l.line) === text.get(p.line)).map(l => [p, ...rest].map(c => of(l.line, c.i))).filter(cs => cs.every(c => c.known && !c.guess));
       // With more of the line behind it, that has to be as far off as it is there.
-      const s = same && q.line === p.line && of(same[0].line, q.i), fits = rest.length && same && p.t + same.at(-1).t - same[0].t < to && (!s || (s.known && Math.abs(q.t - p.t - s.t + same[0].t) < 0.5));
+      const s = same && q.line === p.line && of(same[0].line, q.i), fits = rest.length && same && p.t + same.at(-1).t - same[0].t < to && !lost.some(c => c.soon) && (!s || (s.known && Math.abs(q.t - p.t - s.t + same[0].t) < 0.5));
       if (fits) rest.forEach((c, i) => { c.t = p.t + same[i + 1].t - same[0].t; c.known = true; });
-      // Nothing to go by, so the lone one stays where it was heard.
-      else for (const c of lost) if (c.was !== undefined) c.t = c.was;
+      // Nothing to go by, so the lone one stays where it was heard. Not behind a held sound, where that was a mistake.
+      else if (!lost.some(c => c.soon)) for (const c of lost) if (c.was !== undefined) c.t = c.was;
     }
     const sung = new Map();
     for (const c of all) if ((c.known || alone.includes(c)) && !c.guess) { if (!sung.has(c.line)) sung.set(c.line, []); sung.get(c.line)[c.i] = c.t; }
@@ -320,16 +333,22 @@ async function follow({ song, live: length }) {
       // Already playing: what comes next cannot wait until the whole song is read.
       if (!done && !along && (playing || at > 0)) {
         const until = todo.find(t => t + WINDOW > at) ?? long;
-        best.lines = await search(best.lines, until);
-        best.lines = again(letGo(best.lines, holding.filter(h => h[2] + 1 < until)));
+        const near = (holding ?? []).filter(h => h[2] + 1 < until);
+        best.lines = again(letGo(await search(doubt(best.lines, near), until), near));
       }
       if (done && !along) best.lines = await reread(best.s, best.lines, (nth, read) => send({ done: false, nth, read }));
       if (done && !along) {
-        best.lines = await search(best.lines);
-        if (mine !== era) return;
+        const bare = best.lines;
         // The voice by itself comes from the splitter, which may take longer than reading.
-        send({ done: false });
+        if (!holding) {
+          best.lines = await search(bare);
+          if (mine !== era) return;
+          send({ done: false });
+        }
         const holds = await held;
+        if (mine !== era) return;
+        // From before the search, which may have taken a rhythm from elsewhere for what follows a held sound.
+        best.lines = await search(doubt(bare, holds));
         if (mine !== era) return;
         best.lines = again(letGo(best.lines, holds));
       }

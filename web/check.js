@@ -265,7 +265,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, swap, sharpen, again: like, led, agreed, letGo, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, swap, sharpen, again: like, led, agreed, doubt, letGo, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -300,10 +300,19 @@ export async function lyrics() {
   tests.askedTwice = later.every(c => c.length === 6 && c[5]) && Math.abs(later[3][1] - 4) < 0.01;
   // After a held sound the next one starts where the voice comes back: unheard ones go there together, a heard one only moves a little, and one far off or a guess not at all.
   const after = (times, sure, holds = [[1, 2, 3]], guess = false) => letGo([{ line: 0, guess, chars: times.map((t, i) => ['ねこがなく'[i], t, 1, 0, 1, sure[i]]) }], holds)[0].chars.map(c => +c[1].toFixed(2)).join();
-  tests.letGo = after([1, 1.3, 1.5, 4], [1, 0, 0, 1]) === '1,3,3.2,4' && after([1, 1.3, 1.5, 3.2], [1, 0, 0, 1]) === '1,3,3.13,3.2' && after([1, 3.4, 3.6, 4], [1, 1, 0, 1]) === '1,3,3.6,4' && after([1, 1.5, 3.6], [1, 1, 1]) === '1,1.5,3.6'
+  tests.letGo = after([1, 1.3, 1.5, 4], [1, 0, 0, 1]) === '1,3,3.2,4' && after([1, 1.3, 1.5], [1, 0, 0]) === '1,3,3.2' && after([1, 1.3, 1.5, 3.2], [1, 0, 0, 1]) === '1,3,3.1,3.2' && after([1, 3.4, 3.6, 4], [1, 1, 0, 1]) === '1,3,3.6,4' && after([1, 1.5, 3.6], [1, 1, 1]) === '1,1.5,3.6'
     && after([1, 3.8, 4], [1, 1, 1]) === '1,3.8,4' && after([1, 1.3], [1, 0], [[1, 2, 3]], true) === '1,1.3' && after([0, 1.3], [1, 0]) === '0,1.3' && after([0.9, 1.1, 1.3, 4], [1, 0, 0, 1]) === '0.9,3,3.2,4' && after([0.8, 1, 1.3, 4], [1, 0, 0, 1]) === '0.8,1,3,4';
   // Nothing moved passes what stays: unheard ones further on, or a line that is a guess.
   const two = (b, guess) => letGo([{ line: 0, chars: [1, 1.3, 1.6].map((t, i) => ['ね', t, 1, 0, 1, !i]) }, { line: 1, guess, chars: b.map(t => ['こ', t, 1, 0, 1]) }], [[1, 2, 3]]).flatMap(l => l.chars.map(c => c[1]));
+  // A held sound outranks the reader: words "heard" inside it, or a whole word in no time at its start, are asked for again from where the voice comes back.
+  const unsure = (times, sure, holds = [[1, 2, 3]]) => { const c = doubt([{ line: 0, guess: false, chars: times.map((t, i) => ['ねこがなく'[i], t, 1, 0, 1, !!sure[i]]) }], holds), out = c[0].chars; return out.map(x => (x[5] ? 1 : 0) + (x[6] ? '>' + x[6] : '')).join() + ' ' + letGo(c, holds)[0].chars.map(x => +x[1].toFixed(2)).join(); };
+  tests.doubt = unsure([1, 1.5, 1.7, 4], [1, 1, 1, 1]) === '1,0>3,0,1 1,3,3.2,4' && unsure([0.85, 0.87, 0.89, 0.93, 4], [1, 0, 0, 1, 1]) === '1,0>3,0,0,1 0.85,3,3.02,3.06,4'
+    && unsure([1, 1.5, 2.95, 4], [1, 0, 1, 1]) === '1,0>3,0,1 1,3,3.5,4' && unsure([1, 2.5, 3.2], [1, 1, 1]).startsWith('1,1,1 ') && unsure([1, 1.5, 4], [1, 1, 1], []) === '1,1,1 1,1.5,4';
+  // Asked again and not found, it may be anywhere, and still goes to where the voice comes back. One that is found before the hold is over and its follower stay in order.
+  const row = (times, sure) => [{ line: 0, guess: false, chars: times.map((t, i) => ['ねこがなく'[i], t, 1, 0, 1, !!sure[i]]) }], spread = letGo(sharpen(doubt(row([10, 10.5, 14, 14.2, 14.4], [1, 1, 1, 1, 1]), [[10, 11, 11.3]]), new Map([[0, [10, , 14, 14.2, 14.4]]])), [[10, 11, 11.3]])[0].chars;
+  tests.doubtSpread = spread.map(c => +c[1].toFixed(2)).join() === '10,11.3,14,14.2,14.4';
+  const late = doubt(row([0.6, 1, 1.5, 4, 4.2], [1, 0, 1, 1, 1]), [[1, 2, 3]]); late[0].chars[1][1] = 3.1; late[0].chars[2][1] = 3.3; late[0].chars[1][5] = late[0].chars[2][5] = true;
+  tests.letGoBehind = letGo(late, [[1, 2, 3]])[0].chars.map(c => +c[1].toFixed(2)).join() === '0.6,3.1,3.3,4,4.2';
   tests.letGoOrder = [two(Array.from({ length: 14 }, (_, i) => 3 + i * 0.3)), two([2.5, 2.8], true), two([3.5, 3.8], true)].every(ts => ts.every((t, i) => !i || t >= ts[i - 1] - 1e-9));
   // Not heard yet, but sung before: the same rhythm, squeezed if the next line starts sooner.
   const beat = (at, times, guess, word = 'ねこがなく') => ({ guess, chars: [...word].map((c, i) => [c, at + times[i], 1, 0, 1]) }), swing = [0, 0.1, 1, 1.1, 2], flatOne = [0, 0.2, 0.4, 0.6, 0.8], near2 = (l, want) => l.chars.every((c, i) => Math.abs(c[1] - want[i]) < 0.01);

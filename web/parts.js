@@ -95,9 +95,8 @@ export async function keep(name, { heard, holds = [] }, most = 100) {
   await Promise.all(all.slice(0, Math.max(0, all.length - most)).map(k => box.delete(k)));
 }
 
-/** Takes a song apart, or remembers how it was the last time. `tell` gets how far it is, 0 to 1. Gives null when it cannot be done here, and after `signal` stops it. */
+/** Takes a song apart, or remembers how it was the last time, which costs nothing and so comes even after `signal`. `tell` gets how far it is, 0 to 1. Gives null when it cannot be done here, and after `signal` stops it. */
 export async function takeApart(file, signal, tell) {
-  if (signal.aborted) return null;
   const bytes = await file.arrayBuffer(), name = await nameOf(bytes).catch(() => null), known = name && await kept(name).catch(() => null);
   if (known) return { ...known, last: -1 };
   if (signal.aborted || !(await navigator.gpu?.requestAdapter())) return null;

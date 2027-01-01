@@ -107,14 +107,15 @@ async function playFile(file) {
   setDrive(x ? driveOf(x) : 1);
   const end = splitting = new AbortController(), note = $('note');
   // Long files are not even decoded for this: an hour would take gigabytes.
-  if (!audio.paused || audio.duration > 600) end.abort();
+  const much = audio.duration > 600;
+  if (!audio.paused || much) end.abort();
   // What the lyrics had to say comes back when this is done.
   let said = '';
   const ours = () => note.textContent.startsWith('Splitting'), tell = text => { if (song !== file || end.signal.aborted) return; if (!ours()) said = note.textContent; note.textContent = text; };
   // Once the song plays the picture needs the graphics chip, so pressing play early ends this and the mix has to do.
   tell('Splitting voice and drums... Press play to start now.');
-  const apart = takeApart(file, end.signal, read => tell(`Splitting voice and drums... ${Math.round(read * 100)}%. Press play to start now.`))
-    .catch(e => { console.warn('Could not split the song:', e); return null; }).then(p => { if (song !== file || splitting !== end) return; if (ours()) note.textContent = said; if (!end.signal.aborted) parts = p; });
+  const apart = (much ? Promise.resolve(null) : takeApart(file, end.signal, read => tell(`Splitting voice and drums... ${Math.round(read * 100)}%. Press play to start now.`)))
+    .catch(e => { console.warn('Could not split the song:', e); return null; }).then(p => { if (song !== file || splitting !== end) return; if (ours()) note.textContent = said; parts = p; });
   holds = apart.then(() => song === file && parts?.holds || []);
   await Promise.all([readAhead(), apart]);
   if (song === file) document.body.classList.remove('reading');

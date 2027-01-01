@@ -161,13 +161,18 @@ export async function film(names, each = 14, from = 4, sung = []) {
 
 /** What was heard of a split song must reach the picture once, on any screen, and a track with only leftovers must stay silent. */
 export async function split() {
-  const { put, finish, WIDE, STEP } = await import('./parts.js'), n = 600, wide = WIDE.length, at = slot => WIDE.findIndex(w => w[0] === slot), KICK = 0, LEVEL = 3, VOICE = 25, PHRASE = 10;
+  const { put, finish, nameOf, kept, keep, WIDE, STEP } = await import('./parts.js'), n = 600, wide = WIDE.length, at = slot => WIDE.findIndex(w => w[0] === slot), KICK = 0, LEVEL = 3, VOICE = 25, PHRASE = 10;
   const made = level => { const heard = new Float32Array(n * wide); for (let i = 30; i < n; i += 30) heard[i * wide + at(KICK)] = 1; return { heard: finish(heard, level, -10), last: -1 }; };
   const sings = made(Float32Array.from({ length: n }, (_, i) => i % 300 < 60 ? -70 : -14)), play = (song, fps, loud = 1, from = 0) => { let kicks = 0, lines = 0, voice = 0; for (let t = from; t < n * STEP; t += 1 / fps) { const s = new Float32Array(64); s[LEVEL] = loud; put(s, song, t); kicks += s[KICK]; lines += s[PHRASE]; voice = Math.max(voice, s[VOICE]); } return [kicks, lines, voice > 0.3]; };
   const want = '19,2,true', fast = play(sings, 144), slow = play(sings, 30), none = play(made(new Float32Array(n).fill(-62)), 60), off = play(sings, 60, 0);
   put(new Float32Array(64).fill(1), sings, 1);
   const s = new Float32Array(64).fill(1); put(s, sings, 9);
-  return { fast: String(fast) === want, slow: String(slow) === want, leftovers: !none[1] && !none[2], silence: !off[0] && !off[1] && !off[2], jump: s[KICK] === 0, got: [fast, slow, none, off] };
+  // A kept split comes back as it was, under a name of its own, and can be thrown away again.
+  const [name, other] = await Promise.all([[1, 2, 3], [1, 2, 4]].map(b => nameOf(new Uint8Array(b).buffer)));
+  await keep(name, sings.heard, 1e9);
+  const same = await kept(name), remembers = name !== other && await kept(other) === null && same?.length === sings.heard.length && same.every((v, i) => v === sings.heard[i]);
+  await (await caches.open('splits')).delete(name);
+  return { remembers, fast: String(fast) === want, slow: String(slow) === want, leftovers: !none[1] && !none[2], silence: !off[0] && !off[1] && !off[2], jump: s[KICK] === 0, got: [fast, slow, none, off] };
 }
 
 /** The ears for the single tracks, on tracks made here, so every right answer is known. `found` and `right` are shares, `late` is in steps. */

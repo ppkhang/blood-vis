@@ -54,6 +54,7 @@ and are about as long as your file, so most covers will have none. To get everyt
 
 With the last one and a browser that has WebGPU, a song file is split into voice and drums before it starts, so the picture follows the real singer
 and the real drums. That takes 20 seconds to 2 minutes, depending on the graphics chip. Press play to skip it. Songs over 10 minutes are not split.
+The result is kept in your browser (the last 100 songs, 1 to 4 MB each), so the same file is not split again. Clearing the site's data removes it.
 
 The speech model only knows Japanese. If no lyrics are found, only the Japanese words it is sure of are shown.
 

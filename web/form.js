@@ -47,8 +47,8 @@ const STEPS = [
   { name: 'CALM', bodies: [FLOWER, RIBBON], mix: { [FLOWER]: [RIBBON, 0.25], [RIBBON]: [FLOWER, 0.3] }, prints: [[2, 3], [8, 3]], plans: ['full', 'circle'], beats: 16, pages: 4 },
   { name: 'SWING', bodies: [RIBBON, MACHINE], mix: { [RIBBON]: [CITY, 0.35], [MACHINE]: [FLOWER, 0.45] }, prints: [[8, 5, 3], [4, 3, 5]], plans: ['full', 'circle', 'half', 'stairs'], beats: 16, pages: 4 },
   { name: 'LIVE', bodies: [MACHINE, CITY, RIBBON], mix: { [MACHINE]: [CITY, 0.25], [CITY]: [MACHINE, 0.25], [RIBBON]: [WAVE, 0.25] }, prints: [[0, 3, 5], [0, 5, 4]], plans: ['full', 'lens', 'half', 'slant', 'strips'], beats: 16, pages: 4 },
-  { name: 'HARD', bodies: [CITY, WAVE, TUNNEL, MACHINE], mix: { [CITY]: [WAVE, 0.3], [WAVE]: [CITY, 0.3], [MACHINE]: [BLADE, 0.25] }, prints: [[0, 5, 4], [4, 0, 5], [0, 8, 1]], plans: ['diamond', 'slant', 'thirds', 'rows', 'strips'], beats: 8, pages: 5 },
-  { name: 'HEAVY', bodies: [CITY, WAVE, MACHINE], mix: { [CITY]: [BLADE, 0.4], [WAVE]: [BLADE, 0.4], [MACHINE]: [BLADE, 0.4] }, prints: [[0, 7, 3], [8, 0, 7], [0, 1, 9]], plans: ['target', 'slant', 'cross', 'stairs', 'windows'], beats: 8, pages: 5 },
+  { name: 'HARD', bodies: [CITY, WAVE, MACHINE], mix: { [CITY]: [WAVE, 0.3], [WAVE]: [CITY, 0.3], [MACHINE]: [BLADE, 0.25] }, prints: [[0, 5, 4], [4, 0, 5], [0, 8, 1]], plans: ['lens', 'slant', 'half', 'diamond', 'thirds', 'rows', 'strips'], beats: 12, pages: 5 },
+  { name: 'HEAVY', bodies: [CITY, WAVE, TUNNEL, MACHINE], mix: { [CITY]: [BLADE, 0.4], [WAVE]: [BLADE, 0.4], [MACHINE]: [BLADE, 0.4] }, prints: [[0, 7, 3], [8, 0, 7], [0, 1, 9]], plans: ['target', 'slant', 'cross', 'stairs', 'windows'], beats: 8, pages: 5 },
   { name: 'MAX', bodies: [BLADE, TUNNEL, WAVE], mix: { [BLADE]: [CITY, 0.2], [WAVE]: [BLADE, 0.25] }, prints: [[0, 5, 9, 4], [0, 9, 8, 1], [0, 4, 5, 9]], plans: ['slant', 'thirds', 'rows', 'strips', 'copies', 'windows'], beats: 8, pages: 6 },
   { name: 'PEAK', bodies: [BLADE], mix: { [BLADE]: [MACHINE, 0.3] }, prints: [[0, 3, 1], [0, 9, 3]], plans: ['corners', 'full', 'target'], beats: 16, pages: 9 },
 ];
@@ -67,9 +67,9 @@ const EDGES = [0, 0.12, 0.26, 0.4, 0.54, 0.68, 0.8, 0.9, 1];
 // The top step hits less per drum: it fills the screen, so a slam there moves all of it.
 // What grows with the exact intensity, given for the middle of each step and sliding in between, so a step is a range and not one setting.
 const DIALS = {
-  far: [3.6, 3.7, 3.35, 3, 2.6, 2.25, 1.95, 1.5], punch: [0, 0.03, 0.07, 0.1, 0.15, 0.15, 0.15, 0.08], force: [0, 0, 0.25, 0.5, 1, 1.2, 1.4, 1], reach: [0.6, 0.5, 0.6, 0.7, 0.8, 0.8, 0.8, 0.4],
-  spin: [0.2, 0.3, 0.3, 0.3, 0.4, 0.45, 0.5, 0.6], rest: [0.3, 0.35, 0.28, 0.22, 0.32, 0.33, 0.34, 0.4], rush: [0, 0.8, 1.1, 1.8, 4.5, 5.8, 6.5, 4],
-  jolt: [0.3, 0.6, 0.9, 1.2, 1.1, 1, 0.8, 0.35], play: [0.6, 0.8, 1, 1.2, 1.1, 1, 0.9, 1], burst: [0, 0, 0.15, 0.35, 1, 1.3, 1.6, 1], loud: [0, 1, 1.5, 2, 3, 3.5, 4, 4.4],
+  far: [3.6, 3.7, 3.35, 3, 2.6, 2.25, 1.95, 1.5], punch: [0, 0.03, 0.07, 0.11, 0.13, 0.15, 0.15, 0.08], force: [0, 0, 0.25, 0.6, 0.85, 1.1, 1.4, 1], reach: [0.6, 0.5, 0.6, 0.7, 0.8, 0.8, 0.8, 0.4],
+  spin: [0.2, 0.3, 0.3, 0.3, 0.4, 0.45, 0.5, 0.6], rest: [0.3, 0.35, 0.28, 0.27, 0.3, 0.33, 0.34, 0.4], rush: [0, 0.8, 1.5, 2.6, 3.3, 4.8, 6.5, 4],
+  jolt: [0.3, 0.6, 0.9, 1.1, 1.05, 1, 0.8, 0.35], play: [0.6, 0.8, 1, 1.2, 1.1, 1, 0.9, 1], burst: [0, 0, 0.15, 0.45, 0.8, 1.2, 1.6, 1], loud: [0, 1, 1.5, 2.2, 2.8, 3.4, 4, 4.4],
 };
 // `heat` is the place on that line, `within` how far through its step the music is, 0 to 1, and `rule` this frame's settings.
 // `rise` follows `within` smoothly and drives what can be seen building up inside a step: more windows, a second body, echoes
@@ -387,6 +387,9 @@ function reshape(s, next) {
   if (!looks[tier]) {
     const fit = { [MACHINE]: 1.1 - s[FULL], [BLADE]: 2, [CITY]: 0.4 + s[BASS] * 1.2, [TUNNEL]: 0.4 + s[BUSY], [WAVE]: 0.4 + s[BRIGHT], [RIBBON]: 1 - s[BUSY] * 0.6, [FLOWER]: 2, [LIGHT]: 1 };
     const order = steps()[tier].bodies.map(k => [k, mild ? rnd() - (k === shape) : fit[k] + rnd() * 0.3]).sort((a, b) => b[1] - a[1]).map(p => p[0]);
+    // HARD comes in with a body LIVE already showed, and its own come next: everything new at once is too big a step.
+    const from = !mild && tier === HARD && looks[LIVE];
+    if (from) order.sort((a, b) => from.order.includes(b) - from.order.includes(a));
     looks[tier] = { order: order.slice(0, 3), set: mild && looks.find(Boolean)?.set || [...(mild ? DUSK : INKS[tier])].sort(() => rnd() - 0.5).slice(0, 2), prints: pick(steps()[tier].prints), next: 0 };
   }
   const look = looks[tier];
@@ -504,6 +507,8 @@ export function step(dt, ear) {
   if (s[TIER] === tier) tierAt = now;
   const changed = s[TIER] !== tier && (s[DROP] || now - tierAt > (s[TIER] > tier ? 0.1 : 1));
   left[tier] = changed ? now - dt : left[tier];
+  // From LIVE up to HARD the colours stay for the first scene.
+  const climbs = changed && tier === LIVE && s[TIER] === HARD, kept = inks;
   if (changed) tier = s[TIER];
   within = Math.max(0, Math.min(1, (s[POWER] - EDGES[tier]) / (EDGES[tier + 1] - EDGES[tier])));
   // From the intensity alone, not the step, so a step that holds on through a dip still calms down with the music.
@@ -544,22 +549,22 @@ export function step(dt, ear) {
   const back = hushed && !s[HUSH] && !mild, was = [yaw, high, roll], cutWas = cutAt;
   hushed = s[HUSH];
   if (s[DROP] && !soft) {
-    // Only loud music shatters, flashes and freezes. A milder one opens up and changes scene.
+    // Only music above HARD shatters, flashes and freezes. A milder one opens up and changes scene.
     // The top step fills the screen, so there the drop is size and movement only.
-    const hard = tier >= HARD, breaks = hard && tier < 7;
+    const hard = tier >= HARD, breaks = tier > HARD && tier < 7;
     dropAt = now; burst = rule.burst; seed++;
     if (breaks) { splitTill = now + 0.13; frozenTill = now + 0.3; }
     flip = still || !breaks ? 0 : 1;
     inksAt = -9;
-    reshape(s, true);
-    recolour();
+    reshape(s, !climbs);
+    if (climbs) tint(kept); else recolour();
     cut(hard);
     push(hard ? 2 : 1);
     if (!still && breaks) glitch(0, 5, 0.25);
   } else if (changed && !(mild && tier && now - cutAt < 6)) {
     inksAt = -9;
     reshape(s);
-    recolour();
+    if (climbs) tint(kept); else recolour();
     cut(false);
   } else if (!mild && s[SCENE] === 2 && now - cutAt > (still ? 3 : 0.5)) {
     // The kick is back, or has doubled up: a new form, slammed in.
@@ -581,7 +586,7 @@ export function step(dt, ear) {
     // Never on hats: eight a second is what made this unwatchable.
     const long = 0.05 + rule.loud * 0.025, broken = !still && !soft, loud = broken && tier >= HARD && tier < 7; // the top step fills the screen, so a stacked glitch there would be one big flash
     // A stack at most every 1.2 s, since more than three big flashes a second can trigger seizures. A big drum goes first.
-    const stack = loud && now - scrambleAt > (tier >= MOST && shape !== TUNNEL ? 1.2 : 2.2);
+    const stack = loud && now - scrambleAt > (tier >= MOST && shape !== TUNNEL ? 1.2 : tier > HARD ? 2.2 : 5 - rise * 2.8);
     if (stack && s[WEIGHT] > 0.6) { glitch(1, tier >= MOST ? 11 : 2, 0.1); if (tier >= MOST) burst = Math.max(burst, 0.2); scrambleAt = now; }
     else if (stack && s[KICK]) { glitch(1, 2, long * 0.7, beats % 7); scrambleAt = now; }
     if (stack && s[CHORD]) { glitch(0, 9, long); scrambleAt = now; }
@@ -598,7 +603,7 @@ export function step(dt, ear) {
     // The singer turns the pages: each new line is the next one, and coming back after a long rest is a new form.
     // In louder music the drums turn them as well: a big hit a bar or more after the last page, or enough bars.
     // Quiet music leaves it to the singer, until nobody has sung for 8 s. Without a beat, half a second counts as one.
-    const slow = still ? 2 : 1, since = now - cutAt, led = rested < 8, wait = mild ? 14 : led ? (tier >= HARD ? 6 : 10) : rule.beats * 0.5 * slow + 1.5, late = since > wait + 2 || (since > wait && s[WEIGHT] > 0.2);
+    const slow = still ? 2 : 1, since = now - cutAt, led = rested < 8, wait = mild ? 14 : led ? (tier > HARD ? 6 : tier === HARD ? 8 : 10) : rule.beats * 0.5 * slow + 1.5, late = since > wait + 2 || (since > wait && s[WEIGHT] > 0.2);
     // The drums change scenes too: a fill lands on the next page, and when the kick leaves the page empties to the bare form.
     const bars = s[BEAT] && beats - cutBeat >= rule.beats * slow, big = s[WEIGHT] > 0.6 && beats - cutBeat >= 4 * slow;
     // In a passage heard before, the pages turn where they did then, on the nearest hit.
@@ -607,7 +612,7 @@ export function step(dt, ear) {
     if (since > (mild ? 6 : 1.5) * slow && turns) {
       cutBeat = beats;
       pageNo++;
-      if (!due && (pageNo >= rule.pages || (s[PHRASE] && rested > 6))) { reshape(s, true); if (loud) { frozenTill = now + 0.1; seed++; } }
+      if (!due && (pageNo >= rule.pages || (s[PHRASE] && rested > 6))) { reshape(s, true); if (loud && tier > HARD) { frozenTill = now + 0.1; seed++; } }
       cut(false, due || undefined);
       if (s[SCENE] === 3 || due?.bare) { boxes.length = 1; scenes.at(-1).bare = true; }
     }

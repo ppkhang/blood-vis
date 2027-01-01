@@ -1,9 +1,11 @@
 // The lyrics ear, in its own thread: reads a whole song file ahead of the music with ReazonSpeech k2-v2, looks the lyrics up
 // on lrclib.net, and sends back which word to show when, better and better as it gets further.
 import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
-import { align, written, slide, sharpen, again, plan } from './lines.js';
+import { align, written, slide, sharpen, again, led, agreed, plan } from './lines.js';
 
-const RATE = 16000, WINDOW = 8, EDGE = 0.5, PAD = 0.5, MATCH = 0.3;
+const RATE = 16000, WINDOW = 8, EDGE = 0.5, STEP = WINDOW - 2 * EDGE, PAD = 0.5, MATCH = 0.3;
+// Of a song that is easy to hear nearly every line gets placed (97% in the one tried), of a hard one about half (45 to 67% in three).
+const EASY = 0.8;
 ort.env.wasm.wasmPaths = { wasm: new URL('./models/lib/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href };
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, Math.max(1, navigator.hardwareConcurrency >> 1)) : 1;
 ort.env.logLevel = 'error';
@@ -157,23 +159,64 @@ let live = null;
 /** Reads one song. `song` is mono at 16 kHz. Starts where the music is, and does what was skipped last. With `live`, its length in seconds, the sound comes in while it plays. */
 async function follow({ song, live: length }) {
   const along = live = length ? { x: song = new Float32Array(Math.ceil(length * RATE)), there: new Uint8Array(Math.ceil(length * 10)) } : null;
-  const mine = ++era, long = song.length / RATE, todo = [], heard = [], eager = [], ears = new Map(), asked = new Map();
+  const mine = ++era, long = song.length / RATE, todo = [], reading = () => ({ heard: [], eager: [], ears: new Map(), asked: new Map() }), first = reading(), { heard, eager } = first;
   let sheets = [], best = null, deaf = null, locked = false, chosen = null, online = null;
-  for (let t = 0; t < long - 1; t += WINDOW - 2 * EDGE) todo.push(t);
+  for (let t = 0; t < long - 1; t += STEP) todo.push(t);
   const total = todo.length;
   // The words are known now, so each part is asked when they are sung. Again only if they turn out to belong elsewhere.
-  const settle = async () => {
+  const settle = async (lines, key, { ears, asked }) => {
     for (const [t, h] of ears) {
-      if (!best || mine !== era) return;
-      const ask = best.lines.flatMap(l => l.chars.map(([c, s], i) => ({ line: l.line, i, k: number.get(c), t: s }))).filter(c => c.t > t - 0.5 && c.t < t + WINDOW + 0.5);
-      const key = best.s.id, old = asked.get(t);
+      if (mine !== era) return lines;
+      const from = Math.max(0, t), ask = lines.flatMap(l => l.chars.map(([c, s], i) => ({ line: l.line, i, k: number.get(c), t: s }))).filter(c => c.t > t - 0.5 && c.t < t + WINDOW + 0.5);
+      const old = asked.get(t);
       if (!ask.length || (old?.key === key && old.many === ask.length && Math.abs(old.mean - ask.reduce((a, c) => a + c.t, 0) / ask.length) < 0.3)) continue;
-      asked.set(t, { key, many: ask.length, mean: ask.reduce((a, c) => a + c.t, 0) / ask.length, found: (await find(h, ask.map(c => ({ k: c.k, t: c.t - t })))).map((s, i) => [ask[i], s === undefined ? s : s + t]).filter(([, s]) => s !== undefined && inside(s, t)) });
+      asked.set(t, { key, many: ask.length, mean: ask.reduce((a, c) => a + c.t, 0) / ask.length, found: (await find(h, ask.map(c => ({ k: c.k, t: c.t - from })))).map((s, i) => [ask[i], s === undefined ? s : s + from]).filter(([, s]) => s !== undefined && inside(s, t)) });
     }
+    const sung = new Map();
+    for (const a of asked.values()) if (a.key === key) for (const [c, s] of a.found) { if (!sung.has(c.line)) sung.set(c.line, []); sung.get(c.line)[c.i] = s; }
+    return again(sharpen(lines, sung));
+  };
+  /** Reads the window that starts at `t` into `r`. */
+  const take = async (t, r) => {
+    const from = Math.max(0, t), x = song.slice(from * RATE, (t + WINDOW) * RATE), loud = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+    // Under about -50 dB there is nothing to read, and turning it up would only invent words.
+    if (loud <= 0.003) return;
+    for (let k = 0; k < x.length; k++) x[k] *= 0.9 / loud;
+    // Neighbouring windows overlap, and each keeps only its middle: words at the very edge are cut in half.
+    const keep = c => c.map(([a, s, p]) => [a, s + from, p]).filter(([, s]) => inside(s, t)), h = await hear(x), got = keep(await read(h, 1));
+    r.ears.set(t, h);
+    r.heard.push(...got);
+    // Loud, fast repeating makes the model go quiet. When it hears next to nothing, it gets a push to guess.
+    if (got.length < 10) r.eager.push(...keep(await read(h, 2)));
+  };
+  /** A song that is hard to hear is read twice more, with the windows starting elsewhere, and the reads are put together. Not once it was started: words on screen would jump. */
+  const reread = async (s, lines, say) => {
+    const times = s.lines[0].at !== null, off = () => playing || at > 0 || mine !== era, reads = [first];
+    // shortcut: times made for another recording lead nowhere, so those songs stay as they were read.
+    if (off() || lines.filter(l => !l.guess).length >= s.lines.length * EASY || (times && !made(s))) return lines;
+    for (const back of [2, 4.5]) {
+      const r = reading();
+      for (let t = -back; t < long - 1; t += STEP) {
+        say(reads.length + 1, (t + back) / (long - 1 + back));
+        await take(t, r);
+        await wait(0);
+        if (off()) return lines;
+      }
+      reads.push(r);
+    }
+    const bare = s.lines.map(l => ({ ...l, at: null })), blind = [];
+    for (const r of reads) {
+      const a = align(bare, r.heard.sort((a, b) => a[1] - b[1]), true);
+      blind.push(a.score < MATCH ? [] : await settle(a.lines, 'blind', { ...r, asked: new Map() }));
+      await wait(0);
+      if (off()) return lines;
+    }
+    const out = times ? led(s.lines, lines, blind) : agreed(s.lines, blind);
+    return out.length ? out : lines;
   };
   // While listening along and not in place yet: what the last few seconds sound like, asked again and again. Not for ever: after a hundred characters these are not the lyrics.
   let now = [], next = 4;
-  const inside = (s, t) => (s >= t + EDGE || !t) && (s < t + WINDOW - EDGE || t + WINDOW >= long);
+  const made = s => Math.abs(s.long - long) < 3, inside = (s, t) => (s >= t + EDGE || t <= 0) && (s < t + WINDOW - EDGE || t + WINDOW >= long);
   const tell = async done => {
     if (mine !== era) return;
     const by = (a, b) => a[1] - b[1];
@@ -183,18 +226,18 @@ async function follow({ song, live: length }) {
       // Only what was sung so far is known, but the lyrics have times: once it is clear how far those are off, all that comes next is right too.
       // Known songs are there twenty times over, cut and timed a little differently. Changing between those makes the words jump, so the one in use
       // stays until another is clearly better, and to begin with one as long as this recording comes before a live version.
-      const worth = f => f.points * (Math.abs(f.s.long - long) < 3 ? 1.2 : 1) * (f.s === chosen ? 1.2 : 1);
+      const worth = f => f.points * (made(f.s) ? 1.2 : 1) * (f.s === chosen ? 1.2 : 1);
       const [f] = sheets.map(s => ({ s, ...slide(s.lines, heard.concat(now)) })).filter(f => f.sure).sort((a, b) => worth(b) - worth(a));
       chosen = f?.s ?? chosen;
       if (f) best = { s: f.s, ...align(f.s.lines, heard, false, false, f.shift) };
       locked = !!best;
     } else if (!deaf) {
       // Songs half in English match badly, as the model only knows Japanese. A sheet timed for this very recording needs less proof.
-      const need = f => f.shift !== null && Math.abs(f.shift) < 2 && Math.abs(f.s.long - long) < 3 ? MATCH * 0.4 : MATCH;
-      // Lyrics with times win over ones without that fit about as well.
-      const rank = f => f.score / need(f) * (f.shift === null ? 1 : 1.15);
+      const need = f => f.shift !== null && Math.abs(f.shift) < 2 && made(f.s) ? MATCH * 0.4 : MATCH;
+      // Lyrics with times win over ones without that fit about as well, and the ones timed for a recording as long as this over the rest.
+      const rank = f => f.score / need(f) * (f.shift === null ? 1 : made(f.s) ? 1.38 : 1.15);
       // Read from the start without gaps so far.
-      const front = !todo.length || todo[0] === (total - todo.length) * (WINDOW - 2 * EDGE);
+      const front = !todo.length || todo[0] === (total - todo.length) * STEP;
       const fits = sheets.map(s => ({ s, ...align(s.lines, heard, done, front) })).filter(f => f.score >= need(f) && f.lines.length).sort((a, b) => rank(b) - rank(a));
       if (fits.length) {
         best = fits[0];
@@ -209,14 +252,13 @@ async function follow({ song, live: length }) {
       const s = sheets.filter(x => x.lines[0]?.at != null && Math.abs(x.long - long) < 2).sort((a, b) => Math.abs(a.long - long) - Math.abs(b.long - long))[0];
       best = s && { s, score: 1, lines: written(s.lines) };
     }
+    const send = more => postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, guess: !!(best && guess), sheet: !!(best && (deaf || !guess)), from: best?.s.from, score: best?.score ?? 0, tried: sheets.length, online, words: heard.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf, ...more });
     if (best && !guess) {
-      await settle();
+      best.lines = await settle(best.lines, best.s.id, first);
+      if (done && !along) best.lines = await reread(best.s, best.lines, (nth, read) => send({ done: false, nth, read }));
       if (mine !== era) return;
-      const sung = new Map();
-      for (const { key, found } of asked.values()) if (key === best.s.id) for (const [c, s] of found) { if (!sung.has(c.line)) sung.set(c.line, []); sung.get(c.line)[c.i] = s; }
-      best.lines = again(sharpen(best.lines, sung));
     }
-    postMessage({ plan: plan(heard, eager, best?.lines ?? []), read: 1 - todo.length / total, done, guess: !!(best && guess), sheet: !!(best && (deaf || !guess)), from: best?.s.from, score: best?.score ?? 0, tried: sheets.length, online, words: heard.length, heard: best?.lines.filter(l => !l.guess).length ?? 0, lines: best?.lines.length ?? 0, deaf });
+    send();
   };
   const looked = new Promise(r => { answer = r; }).then(({ found: s, down }) => {
     online = { found: s.length, down };
@@ -239,18 +281,8 @@ async function follow({ song, live: length }) {
       continue;
     }
     now = [];
-    const [t] = todo.splice(i, 1), x = song.slice(t * RATE, (t + WINDOW) * RATE), began = performance.now();
-    const loud = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
-    // Under about -50 dB there is nothing to read, and turning it up would only invent words.
-    if (loud > 0.003) {
-      for (let k = 0; k < x.length; k++) x[k] *= 0.9 / loud;
-      // Neighbouring windows overlap, and each keeps only its middle: words at the very edge are cut in half.
-      const keep = c => c.map(([a, s, p]) => [a, s + t, p]).filter(([, s]) => inside(s, t)), h = await hear(x), got = keep(await read(h, 1));
-      ears.set(t, h);
-      heard.push(...got);
-      // Loud, fast repeating makes the model go quiet. When it hears next to nothing, it gets a push to guess.
-      if (got.length < 10) eager.push(...keep(await read(h, 2)));
-    }
+    const [t] = todo.splice(i, 1), began = performance.now();
+    await take(t, first);
     if (todo.length) await tell(false);
     // Lets messages in, which otherwise wait until the whole song is read.
     await wait(0);

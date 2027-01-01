@@ -260,7 +260,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, sharpen, again: like, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, sharpen, again: like, led, agreed, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -294,6 +294,18 @@ export async function lyrics() {
   const beat = (at, times, guess, word = 'ねこがなく') => ({ guess, chars: [...word].map((c, i) => [c, at + times[i], 1, 0, 1]) }), swing = [0, 0.1, 1, 1.1, 2], flatOne = [0, 0.2, 0.4, 0.6, 0.8], near2 = (l, want) => l.chars.every((c, i) => Math.abs(c[1] - want[i]) < 0.01);
   const sungAgain = like([beat(1, swing, false), beat(10, flatOne, true), beat(11, flatOne, true), beat(20, flatOne, false), beat(30, flatOne, true, 'ほかのうた')]);
   tests.again = near2(sungAgain[1], swing.map(t => 10 + t * 0.475)) && near2(sungAgain[2], swing.map(t => 11 + t)) && near2(sungAgain[3], flatOne.map(t => 20 + t)) && near2(sungAgain[4], flatOne.map(t => 30 + t));
+  // A song that is hard to hear. Its own times lead: a small nudge counts, one read alone moves nothing far, two that agree do, and lines stay in order.
+  const four = linesOf({ syncedLyrics: '[00:10.00]ねこがなく\n[00:14.00]いぬがなく\n[00:18.00]あめがふる\n[00:22.00]ほしがでる' }), readAt = (...at) => at.flatMap((t, line) => t === null ? [] : [{ line, guess: false, chars: as(four[line].text, 1, t).map(c => [...c, 0, 1]) }]), begin = ls => ls.map(l => l.chars[0][1].toFixed(1)).join();
+  const far = readAt(10, 14, 18, 25);
+  tests.led = begin(led(four, readAt(10.4, 14.4, 18.4, 22.9), [])) === '10.4,14.4,18.4,22.9' && begin(led(four, far, [far, readAt(10, 14, 18, 27)])) === '10.0,14.0,18.0,22.0' && begin(led(four, far, [far, readAt(10, 14, 18, 25.2)])) === '10.0,14.0,18.0,25.1'
+    && begin(led(four, readAt(10, 14, 18.5), [readAt(null, null, null, 18.1), readAt(null, null, null, 18.1)])) === '10.0,14.0,18.0,22.0' && !led(four, [], []).length
+    // Nearly on top of the next line is no place for a line either.
+    && begin(led(four, readAt(10, 14, 18), [readAt(null, null, 21.95), readAt(null, null, 21.95)])) === '10.0,14.0,18.0,22.0';
+  // No times: where reads agree, and a line none of them heard goes in between, never into the next one.
+  const joint = agreed(four, [readAt(5, 9, null, 17), readAt(5.2, 9.1, null, 17.3), readAt(5.1, 30, null, 17.1)]), tight = agreed(four, [readAt(5, 5.5, null, 6.5)]);
+  tests.agreed = begin(joint) === '5.1,9.1,13.1,17.1' && joint.map(l => +l.guess).join('') === '0010' && !agreed(four, [[], []]).length && tight.length === 4 && tight.slice(1).every((l, k) => tight[k].chars.at(-1)[1] < l.chars[0][1]);
+  // Lines this recording leaves out stay out, over a short break and a long one, and never push away what every read heard.
+  tests.leftOut = [6, 60].every(t => begin(agreed(four, [readAt(5, null, null, t), readAt(5, null, null, t)])) === `5.0,${t.toFixed(1)}`);
   // A translation under each line, a moment later.
   tests.translated = linesOf({ syncedLyrics: '[00:01.00]青い時計が止まる\n[00:01.10]蓝色时钟停止\n[00:05.00]静かな駅で待つ\n[00:05.10]在安静车站' }).map(l => l.at).join() === '1,5';
   tests.stamps = linesOf({ syncedLyrics: '[01:02:50] 青い\n[01:05.25]時計\n[01:09] 朝' }).map(l => l.at).join() === '62.5,65.25,69';
@@ -399,7 +411,7 @@ export async function lyrics() {
   tests.keep = kept.map(p => p.text).join() === 'さかな,ねこ,いぬ' && kept[0].out === 5.8 && keep([said('さかな', 1, 2)], [said('ねこ', 6, 7)], 5).length === 1;
   const { news } = await import('./sound.js'), say = (d, live = true) => news({ plan: [], read: 0.5, online: { found: 0, down: 0 }, tried: 0, words: 0, ...d }, live), some = { online: { found: 3, down: 0 }, tried: 3 };
   tests.news = say({}).startsWith('No lyrics found') && say({ online: { found: 0, down: 1 } }).includes('did not answer') && say({ online: { found: 2, down: 0 } }).startsWith('No timed') && say({ ...some, words: 101 }).startsWith('No matching')
-    && say({}, false).includes('50% read') && [say({ online: null }), say(some), say({ ...some, sheet: true, from: 'x' }), say({ ...some, guess: true, from: 'x' }), say(some, false)].every(m => m.startsWith('Lyrics:'));
+    && say({}, false).includes('50% read') && say({ ...some, sheet: true, from: 'x', nth: 2 }, false).includes('read 2 of 3, 50%') && [say({ online: null }), say(some), say({ ...some, sheet: true, from: 'x' }), say({ ...some, guess: true, from: 'x' }), say(some, false)].every(m => m.startsWith('Lyrics:'));
   tests.slideNot = !slide(own, as('ぼくらはきょうもてくてくあるいた', 0.9, 16)).sure && !slide(own, as('さか', 0.9, 16)).sure && !slide(own, []).sure;
   tests.version = titles('【MV】Some Song Acoustic Ver. _ Singer.mp3').includes('Some Song');
   tests.otherSong = other.score < 0.1;

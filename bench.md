@@ -431,3 +431,14 @@ After a review, same day (the table above is from before it):
 - A chorus that is sung again brings its scenes back in the same order, known by its words. Tested with made-up lines 72 s apart: 4 scenes came back, 0 of the 13 others repeated. Not tested on real lyrics. Without lyrics only a passage that sounds the same is known again.
 - Frames with three or more big colours, 40 s: YOUNG GIRL A 3.3% in the version before, 18 to 28% with the new scenes, 5, 7 and 0% after the third colour got a thinner band of light. Larping 8.2% before, now 2.2%.
 - Muting one sound at a time proves nothing: two runs with nothing muted differ as much (18.1 and 23.1).
+
+## 2027-01-01, hard songs are read three times
+
+Files only. Under 80% of the lines placed by the first read counts as hard: YOUNG GIRL A, Larping and BALALAIKA got 45 to 67%, 少女レイ 97%. Four songs, so the limit is a guess for others.
+
+- Lyrics timed for a recording of this length: their times lead. Khang picked this timing blind on YOUNG GIRL A ("much much better"). The app puts 43 of 44 lines where that version had them, one is 0.5 s off. Before, 24 were over 0.5 s off.
+- Lyrics without times, lines within 0.5 s of the real ones, tested with the times hidden: YOUNG GIRL A 38% with one read, 48% with three. Larping 45 and 66%, and 64% in a run of the finished app code.
+- 少女レイ is read once and comes out exactly as before.
+- Reading takes longer: YOUNG GIRL A 93 and 106 s instead of 44, Larping 66 instead of 30, BALALAIKA 79 instead of 32. On a first play the split hides that (YOUNG GIRL A: lyrics done at 84 s, split at 128 s). On a replay the split is remembered and the lyrics are not, so YOUNG GIRL A starts after 64 s.
+- Pressing play during the second read: done 0.5 s later, and no change to the words after that.
+- Not covered: lyrics only timed for a recording of another length stay as the first read had them.

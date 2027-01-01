@@ -186,8 +186,9 @@ async function listenAlong(mine) {
 }
 
 /** What to tell about the lyrics. Whenever there are none it starts with "No", and says why. `live`: from YouTube, heard as it plays. */
-export function news({ sheet, guess, from, deaf, done, read, plan, online, tried, words }, live) {
+export function news({ sheet, guess, from, deaf, done, read, plan, online, tried, words, nth }, live) {
   const part = live || done ? '' : ` ${Math.round(read * 100)}% read.`;
+  if (nth) return `Lyrics: from ${from}, matched. The singing is hard to hear, so this is read ${nth} of 3, ${Math.round(read * 100)}% done.`;
   if (sheet) return `Lyrics: from ${from}, matched.${part}`;
   if (guess) return `Lyrics: from ${from}, checking them against the singing...`;
   if (!online) return `Lyrics: looking them up...${part}`;
@@ -260,7 +261,7 @@ async function readAhead() {
     await first;
   } catch (e) { if (mine === song) say(`Lyrics could not read this file: ${e.message}`); }
 }
-$('audio').addEventListener('play', () => { document.body.classList.remove('reading'); if (song && !parts && splitting) splitting.abort(); });
+$('audio').addEventListener('play', () => { document.body.classList.remove('reading'); if (song && !parts && splitting) splitting.abort(); if (song) worker?.postMessage({ at: $('audio').currentTime, playing: true }); });
 $('audio').addEventListener('timeupdate', () => { if (song) worker?.postMessage({ at: $('audio').currentTime, playing: !$('audio').paused }); });
 const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
 

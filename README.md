@@ -41,6 +41,7 @@ they are sung. Covers use the original's lyrics. The title is sent to these site
 The lyrics belong to whoever wrote them. This repo holds none.
 
 A file is read first and starts when that is done, or when you press play. YouTube cannot be read ahead, so there the page listens along, and only lyrics with timings work.
+A song that is hard to hear is read three times, which takes longer. Pressing play skips the rest of that too.
 
 The speech model that lines the lyrics up with your file is **not in this repo**, because it is too big
 (about 160 MB, plus 29 MB to run it). Without it, lyrics only show for songs that are on lrclib.net with timings

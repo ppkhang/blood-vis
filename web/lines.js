@@ -242,6 +242,59 @@ export function again(lines) {
   });
 }
 
+const SAME = 0.6, begins = l => l.chars[0][1], put = (l, t) => ({ ...l, chars: l.chars.map(([c, s, ...rest]) => [c, s + t - begins(l), ...rest]) });
+/** A line that would still be sung when the next one starts goes faster. */
+const fit = lines => lines.map((l, k) => {
+  const from = begins(l), long = l.chars.at(-1)[1] - from, room = (k + 1 < lines.length ? begins(lines[k + 1]) - from : Infinity) * 0.95;
+  return long <= room ? l : { ...l, chars: l.chars.map(([c, s, ...rest]) => [c, from + (s - from) * room / long, ...rest]) };
+});
+/**
+ * Lyrics timed for this very recording, in a song that is hard to hear: their times lead, all moved by one shift. What was heard may move a line by
+ * up to SAME. Further only if the first of `blind`, reads made without knowing the times, and one more agree on it. `seen` is the read that did know them.
+ */
+export function led(lines, seen, blind) {
+  const ear = seen.filter(l => !l.guess), of = (read, k) => read.find(l => l.line === k && !l.guess);
+  if (!ear.length) return seen;
+  const shift = median(ear.map(l => begins(l) - lines[l.line].at)), own = written(lines).map(l => put(l, begins(l) + shift));
+  const out = own.map(l => {
+    const [e, a, ...more] = [seen, ...blind].map(r => of(r, l.line)), near = (x, y) => x && Math.abs(begins(x) - begins(y)) < SAME;
+    if (near(e, l)) return e;
+    const b = a && more.find(b => near(b, a));
+    return b && Math.abs(begins(a) - begins(l)) < 4 ? put(a, (begins(a) + begins(b)) / 2) : l;
+  });
+  // Two lines that changed places, or nearly fell together, go back to their own times.
+  for (let k; (k = out.findIndex((l, i) => i && begins(l) - begins(out[i - 1]) < SAME && (l !== own[i] || out[i - 1] !== own[i - 1]))) > 0; ) for (const i of [k - 1, k]) out[i] = own[i];
+  return fit(again(out));
+}
+/** Lyrics without times, heard more than once: the likeliest way through all lines in order. Where reads agree counts most, a guess least. Lines left out share the time between their neighbours, if that is a speed people sing at: this recording may not have them at all. */
+export function agreed(lines, reads) {
+  const L = lay(lines), sizes = lines.map(l => Math.max(2, [...l.text.replace(/\s/g, '')].length)), run = (a, b) => sizes.slice(a, b).reduce((x, y) => x + y, 0), spots = [];
+  lines.forEach((_, k) => {
+    const all = reads.map(r => r.find(l => l.line === k)).filter(Boolean);
+    for (const l of all) {
+      const near = all.filter(o => Math.abs(begins(o) - begins(l)) < SAME), ears = near.filter(o => !o.guess);
+      spots.push({ k, t: median(near.map(begins)), worth: ears.length > 1 ? 1 + ears.length : ears.length || 0.2 * near.length, l: ears[0] ?? l });
+    }
+  });
+  let best = null;
+  for (const a of spots.sort((a, b) => a.k - b.k || a.t - b.t)) {
+    a.sum = a.worth;
+    for (const b of spots) { if (b.k >= a.k) break; if (b.sum + a.worth > a.sum && a.t - b.t > sizes[b.k] * 0.06) { a.sum = b.sum + a.worth; a.from = b; } }
+    if (!best || a.sum > best.sum) best = a;
+  }
+  const out = [];
+  for (let b = best, later; b; later = b, b = b.from) {
+    const each = later && (later.t - b.t) / run(b.k, later.k);
+    if (each > 0.09 && each < 1.2) for (let k = later.k - 1; k > b.k; k--) {
+      let gone = 0;
+      const t = b.t + each * run(b.k, k), chars = L.filter(c => c.line === k).map(c => [c.c, t + (gone += c.size) * 0.17 - c.size * 0.17, 1, c.cut, c.size]);
+      if (chars.length) out.unshift({ line: k, guess: true, chars });
+    }
+    out.unshift(put(b.l, b.t));
+  }
+  return fit(again(out));
+}
+
 const LONG = 6, WIDEST = 10, MOST = 18, ROWS = 30, cutter = new Intl.Segmenter('ja', { granularity: 'word' });
 // Kana words that start something new. Other short kana, like particles and verb endings, belong to what stands before them.
 const STARTS = /^(この|その|あの|どの|こんな|そんな|あんな|どんな|ここ|そこ|どこ|これ|それ|あれ|どれ|だれ|いつ|なに|なん[でて]?|どう|そう|ああ|もう|まだ|また|ただ|もし|きっと|ずっと|もっと|やっと|とても|すべて|みんな|あな?た|わたし|あたし|ぼく|きみ|おれ|ひと[つり]|いま|いざ|いっ[ぱそ]|つい$|あと$|ねえ|ねぇ|はぁ|ほら|どうせ|やはり|やっぱ|かなり|すっかり|さよなら|ありがと)/;

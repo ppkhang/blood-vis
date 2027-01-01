@@ -3,7 +3,7 @@ import { analyser, lyrics, songTime, mild, drive } from './sound.js';
 import * as words from './words.js';
 import { newBand, listen, seat, move } from './band.js';
 import { newMemory, remember, recall } from './memory.js';
-import { FRAGMENT, SCALE, SHEEN, splashing, strike } from './metal.js';
+import { CASTS, SCALE, fragment, SHEEN, splashing, strike } from './metal.js';
 
 const KICK = 0, SNARE = 1, HAT = 2, DROP = 5, BANDS = 1168, HITS = 1312, FULL = 36, BUSY = 37, BRIGHT = 38, BASS = 39, FORM = 44;
 const NOTE = 48, PITCH = 49, CHORD = 50, BUILD = 51, GAP = 52, BPM = 53, BEAT = 54, HUSH = 56, POWER = 43, TIER = 13, LEVEL = 3, LEAD = 17, BENT = 18, HOLDS = 19, VOICE = 25, SHIFT = 26, STRAIN = 27, PHRASE = 10, MOVED = 11, STROKE = 12, WEIGHT = 32, SCENE = 34, BREAK = 33, RIFF = 21, PHASE = 55;
@@ -80,19 +80,20 @@ let heat = 0, within = 0, rise = 0, grain = 1, rule = STEPS[0];
 const LIVE = 3, HARD = 4, MOST = 6;
 const NAMES = ['LIGHT', 'FLOWER', 'MACHINE', 'BLADE', 'CITY', 'TUNNEL', 'WAVE', 'RIBBON'];
 
-function program(vs, fs) {
+function program(vs, fs, wait) {
   const p = gl.createProgram();
   for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
     const s = gl.createShader(type);
     gl.shaderSource(s, '#version 300 es\nprecision highp float;\n' + src);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) fail(gl.getShaderInfoLog(s));
+    if (!wait && !gl.getShaderParameter(s, gl.COMPILE_STATUS)) fail(gl.getShaderInfoLog(s));
     gl.attachShader(p, s);
   }
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail(gl.getProgramInfoLog(p));
+  const check = () => gl.getProgramParameter(p, gl.LINK_STATUS) || fail(gl.getProgramInfoLog(p));
+  if (!wait) check();
   const at = {};
-  return { p, u: n => at[n] ??= gl.getUniformLocation(p, n) };
+  return { p, check, u: n => at[n] ??= gl.getUniformLocation(p, n) };
 }
 // Draws the form as data, not colour: red light, green lines, blue gradient, alpha where it is.
 const solid = program(`
@@ -253,7 +254,10 @@ const page = program(FULLSCREEN, `
     }
     o = vec4(c, 1);
   }`);
-const pour = program(FULLSCREEN, FRAGMENT);
+// All start at once in the background, where the browser can. A body that is not ready yet is stood in for, so the page never hangs on one.
+const later = gl.getExtension('KHR_parallel_shader_compile');
+const pours = CASTS.flat().reduce((all, body) => { all[body] ??= program(FULLSCREEN, fragment(body), true); return all; }, []);
+const metalFor = body => [body, ...CASTS[shape], ...pours.keys()].map(k => pours[k]).find(p => p && (p.ok ||= (!later || gl.getProgramParameter(p.p, later.COMPLETION_STATUS_KHR)) && p.check()));
 const show = program(FULLSCREEN, `
   in vec2 uv; out vec4 o; uniform sampler2D page, type; uniform float split, flip; uniform vec2 res;
   void main() {
@@ -317,6 +321,7 @@ let looks = [], silent = 0, played = 0;
 // Speed. A hit throws everything into motion in one frame, then it brakes hard and glides, never quite stopping.
 // `flow` is the clock all movement runs on, `rush` how fast it still runs from the last hit, `way` which way the camera turns.
 // `gentle`: the look on show is the quiet one of mild songs. `glide`: how far the camera still is from its next place. `pluck`: the strings shaking.
+let cast = shape; // which of its metal bodies the form has
 let melted = 0.5; // how far the metal has come apart into drops, in near silence
 let gentle = false, glide = [0, 0, 0], pluck = 0;
 // A scene starts almost empty and fills up: first the form, strip by strip, then the windows. Hits fill it, and time does the rest.
@@ -363,19 +368,23 @@ export let scenes = [];
 let memory = newMemory(), left = [], tints = [], ago = 0;
 /** A hard cut: the next layout and the next of four camera places, or the ones this passage had before. */
 function cut(big, then = ago && scenes.filter(x => x.tier === tier && Math.abs(x.at - now + ago) < 1).sort((a, b) => Math.abs(a.at - now + ago) - Math.abs(b.at - now + ago))[0]) {
-  const shown = shape;
+  const shown = metal.checked ? cast : shape;
   cutAt = scrambleAt = now; // a new scene is enough at once: no stacked glitch on top of it
   cutBeat = beats;
   snares = 0;
   shots++;
   if (then) {
-    ({ shots, shape, yaw, variant } = then);
+    ({ shots, shape, cast, yaw, variant } = then);
     // The two seconds between colour changes hold here too.
     if (inks !== then.inks && (inksAt === now || now - inksAt >= (calm.checked ? 4 : 2))) tint(then.inks);
+  } else if (metal.checked && !mild && tier && pageNo && pageNo % 2 === 0) {
+    // The loud steps stay with one form for many pages, so every second page pours it anew.
+    cast = CASTS[shape][(CASTS[shape].indexOf(cast) + 1) % CASTS[shape].length];
+    fresh = true;
   }
-  scenes.push({ at: now, tier, shots, shape, yaw, variant, inks, again: then ? then.again + 1 : 0 });
+  scenes.push({ at: now, tier, shots, shape, cast, yaw, variant, inks, again: then ? then.again + 1 : 0 });
   // A new form starts from next to nothing. The next page of the same one only loses part of it.
-  const anew = fresh || shape !== shown;
+  const anew = fresh || (metal.checked ? cast : shape) !== shown;
   fresh = false;
   // When forms follow each other fast, the page only empties halfway, or it would never be full.
   filled = fill = !anew ? (mild ? fill : 0.45) : now - emptyAt > 2.5 ? 0.05 : 0.3;
@@ -424,13 +433,15 @@ function reshape(s, next) {
     // HARD comes in with a body LIVE already showed, and its own come next: everything new at once is too big a step.
     const from = !mild && tier === HARD && looks[LIVE];
     if (from) order.sort((a, b) => from.order.includes(b) - from.order.includes(a));
-    looks[tier] = { order: order.slice(0, 3), set: mild && looks.find(Boolean)?.set || [...(metal.checked ? SHINES[mild ? Math.min(1, tier) : tier] : mild ? DUSK : INKS[tier])].sort(() => rnd() - 0.5).slice(0, 2), prints: metal.checked ? [10, 10, ...pick(steps()[tier].prints).slice(1).filter(k => k !== 10 && k !== 12)] : pick(steps()[tier].prints), next: 0 };
+    looks[tier] = { order: order.slice(0, 3), set: mild && looks.find(Boolean)?.set || [...(metal.checked ? SHINES[mild ? 1 : tier] : mild ? DUSK : INKS[tier])].sort(() => rnd() - 0.5).slice(0, 2), prints: metal.checked ? [10, 10, ...pick(steps()[tier].prints).slice(1).filter(k => k !== 10 && k !== 12)] : pick(steps()[tier].prints), next: 0, visit: 0 };
   }
   const look = looks[tier];
   if (next) look.next++;
   // Back after a while: this step starts from its first scene again, so a chorus opens the way the last one did.
-  else if (now - (left[tier] ?? -99) > 4) { look.next = 0; shots = -1; inks = look.set[0]; }
+  else if (now - (left[tier] ?? -99) > 4) { look.next = 0; if (tier < HARD || (tier < MOST && !ago)) look.visit++; shots = -1; inks = look.set[0]; }
   shape = look.order[look.next % look.order.length];
+  // The metal body changes every time round, and every time the song is back here with something new. The top steps, and passages heard before, open with the one they had.
+  cast = CASTS[shape][(Math.floor(look.next / look.order.length) + look.visit + tier) % CASTS[shape].length];
   pageNo = 0;
   variant++;
   fresh = true;
@@ -734,6 +745,8 @@ export function step(dt, ear) {
     const wide = Math.ceil(W * SCALE), tall = Math.ceil(H * SCALE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, metalTo);
     gl.viewport(0, 0, wide, tall);
+    const pour = metalFor(cast);
+    if (!pour) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } else {
     gl.useProgram(pour.p);
     gl.uniform2f(pour.u('res'), wide, tall);
     gl.uniformMatrix4fv(pour.u('cam'), false, cam);
@@ -742,8 +755,8 @@ export function step(dt, ear) {
     gl.uniform4fv(pour.u('voice'), bends);
     gl.uniform1fv(pour.u('hits'), struck.map(h => h * duck));
     for (const [n, v] of [['flow', flow], ['fill', fill], ['apart', melted], ['bass', s[BASS]], ['turn', turn]]) gl.uniform1f(pour.u(n), v);
-    gl.uniform1i(pour.u('body'), shape);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
     gl.viewport(0, 0, W, H);
   }
 
@@ -812,6 +825,7 @@ export function step(dt, ear) {
   drawing = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   drawnAt = performance.now();
   gl.flush();
+  canvas.dataset.cast = cast;
   canvas.dataset.form = NAMES[shape];
   canvas.dataset.step = tier;
   canvas.dataset.fill = fill.toFixed(2);

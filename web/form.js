@@ -314,9 +314,9 @@ let gentle = false, glide = [0, 0, 0], pluck = 0;
 // `filled` is where it began, `scored` what the hits added, `fill` how full it is now. FILLS: about how many seconds each step takes, longer without hits.
 const FILLS = [1, 3.4, 3.2, 3, 2.7, 2.2, 1.8, 1], WIPE = 0.1;
 let fill = 1, filled = 1, scored = 0, filledAt = -9, emptyAt = -9, wipeAt = -9, fresh = false;
-// Form and camera move in short bursts, on a hit or a new scene, and rest in between. `movedAt`: the last burst. `levels`: the sound the form shows, and last the singer's pitch.
+// Form and camera move in short bursts, on a hit or a new scene, and rest in between. `movedAt`: the last burst, `beatAt`: the last one from a drum. `levels`: the sound the form shows, and last the singer's pitch.
 const BURST = 0.07;
-let levels = new Float32Array(33), movedAt = -9;
+let levels = new Float32Array(33), movedAt = -9, beatAt = -9;
 let flow = 0, rush = 0, way = 1, turn = 0, snap = 0, snapZoom = 0, snapRoll = 0;
 const struck = new Array(10).fill(0);
 // When each thing last happened, for the row of lamps in the lettering.
@@ -684,8 +684,10 @@ export function step(dt, ear) {
   // The clock itself: at rest, plus the last hit dying away, plus the wind-up and any build-up. In a gap it stops dead.
   const speed = s[HUSH] || s[GAP] ? 0 : (still ? 0.4 : 1) * (rule.rest + rush) + (next * 0.4 + build * 0.6) * rule.rush * (still ? 0.3 : 1);
   rush *= Math.exp(-dt * (rush > rule.rush * 0.4 ? 14 : 5));
-  // Five bursts a second at most, or fast drums would be one long one. Only a big drum does not wait. A singer going up or down counts too, and notes when there are no drums. Mild songs glide, as before.
-  if (now - movedAt > (s[WEIGHT] > 0.6 ? BURST : 0.2) && (s[KICK] || s[SNARE] || s[CHORD] || s[STROKE] || cutAt === now || (s[VOICE] > 0.3 && Math.abs(s[SHIFT] - levels[32]) > 0.25) || (s[NOTE] && now - drumAt > 0.5))) movedAt = now;
+  // Drums burst at most five times a second, or fast ones would be one long one, and all the rest only when nothing else just did. A singer going up or down counts, a sudden stop, and notes when there are no drums. Mild songs glide, as before.
+  const drum = (s[KICK] || s[SNARE]) && now - beatAt > (s[WEIGHT] > 0.6 ? BURST : 0.2);
+  if (drum) beatAt = now;
+  if (drum || (now - movedAt > 0.2 && (s[CHORD] || s[STROKE] || s[GAP] || cutAt === now || (s[VOICE] > 0.3 && Math.abs(s[SHIFT] - levels[32]) > 0.25) || (s[NOTE] && now - drumAt > 0.5)))) movedAt = now;
   const moves = now - movedAt < BURST;
   flow += dt * (shape === TUNNEL ? speed * 0.5 : speed);
   yaw += dt * rule.spin * (speed - rush * 0.7) * way * (mild ? 1 : moves ? 3 : 0.25);

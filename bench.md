@@ -89,20 +89,21 @@ What they do not do:
 - Only some cut on the beat (DhhzhfqtFN1, DhD2GDLIkDS). DgSeR6PRtUv cuts every 0.83 s over a beat of 0.44 s.
 
 What they do:
-- Changes come in bursts, then the picture rests: more uneven than chance in 7 of the 9 longest. Up to half of all frames of a lyric reel are quite still.
+- Changes come in bursts, then the picture rests, in the long clips, which are mostly about lyrics: more uneven than chance in 7 of 9. Up to half of their frames are quite still.
+- The fast ones without lyrics do not rest: DhD2GDLIkDS, DgLn3SkIKDf, DgZEdpPoZoE and DRKRH_KjkAw are more even than chance. Their usual frame changes by 7 to 10%, like our loud songs, but their top tenth is 2.8 to 3.8 times that, ours 1.9. So for loud songs the gap is stronger hits, not calmer rests. Not built: it pulls against the flash limit.
 - New words come 30 to 60 ms before the voice, if anything (101 words, p 0.055).
 
 This app, same measure, before: changes 1.5 to 2.5 a second against 1.9 to 3.6, hits answered after 20 to 40 ms, but it never rested. In loud songs the usual frame changed by 7 to 10%, in the lyric reels by 0.2 to 2.4%. Most of that was the form following the raw sound every frame, then the camera's steady turn and the singer's pitch.
 
-Now form, camera turn and pitch move in bursts of 0.07 s, on drums, chords, strokes, a new scene or the singer moving, five a second at most, and nearly rest in between. Same songs, same colours, 50 s each:
+Now form, camera turn and pitch move in bursts of 0.07 s, on drums, chords, strokes, sudden stops, a new scene or the singer moving, and hardly move in between. Same songs, same colours, 50 s each:
 
 | Song | Usual change | Big changes (top tenth) | Changes/s |
 |---|---|---|---|
-| YOUNG GIRL A | 10.0 to 8.9% | 18.6 to 18.1% | 1.7 to 2.2 |
-| 少女レイ | 2.6 to 2.4% | 7.4 to 7.1% | 2.5 to 2.7 |
-| Larping | 6.5 to 4.7% | 16.2 to 14.9% | 1.5 to 2.3 |
+| YOUNG GIRL A | 10.0 to 8.4% | 18.6 to 18.4% | 1.7 to 2.1 |
+| 少女レイ | 2.6 to 2.2% | 7.4 to 7.2% | 2.5 to 2.6 |
+| Larping | 6.5 to 5.5% | 16.2 to 15.9% | 1.5 to 2.0 |
 
-Measured just before a last fix that lets a big drum start a burst at once. Still far from the reels' rest at MAX and PEAK. Mild songs are as before. Flashing: 7 to 5.5 in `chorus`, 3 to 3.5 in `dense`, so no clear change.
+So about 15% less movement between hits with the hits kept. It is not rest: 0 to 4% of frames are still, as before. In a first try drums had to wait for bursts of the singer, and changes followed the music less well. With their own timer they follow it as well as before. Mild songs are unchanged. Flashes a second at worst: `chorus` 7 to 4, `dense` 3 to 1.5, `chorus` with Less flashing 2. One run each.
 
 Left alone: word timing. The speaker is 47 ms behind what the page hears on this PC, so words already come about 50 ms before the voice, and hits land with the sound.
 

@@ -52,6 +52,32 @@ A muted player gives the visuals silence, so they stay on STILL. To test quietly
 
 Not measured yet: https://www.youtube.com/watch?v=DDL3-xC-Aro (Khang's spare).
 
+## A lyric video, frame by frame (2027-01-01)
+
+XPLkkdMFmco, 9Lana's cover of プロポーズ, 3:53, every frame measured while it played.
+
+- One drawing for the whole video. The cuts go to other parts of it, 53 in all, 2.4 s apart in the middle, 12 s at the longest.
+- Quiet: few cuts, whole passages in grey, and then the letters are the only colour.
+- Verse: a few small words in solid label boxes, each line somewhere else. Harsh ones in red on black.
+- Before the chorus: big thin letters with feet, one line along the top and one along the bottom, the picture free between them.
+- Chorus: letters of uneven size and height across the whole picture, white, then handwritten pink.
+- A word sung over and over: the same tile again and again, one more on each beat, stepping down a diagonal. Single squares go black, white, black down a stair.
+- Used here: grid for repeated sounds, label boxes, split lines, uneven letters, checkered stairs, a second typeface. Not used: handwriting, grey passages, blur.
+
+## How the reels set words (2027-01-01)
+
+All of them again, 3 to 7 frames a second, only for place, movement and effect. "Used" is in words.js.
+
+- DhhzhfqtFN1: one word at a time, each with its own act. Tall and then slanted, squashed flat and then standing up, letters falling in turned, one letter missing that drops in later, bold slanted over thin, a three-word line stacked over the whole page, one sound typed in rows until the page is full, a tiny line in the middle right after a huge one. Used: squash, tumble, stack, slant.
+- DflxxrphTpC: a character drawn stroke by stroke. One character thrown at the page nine times far too big, then small in a cross, with the rest of the line left and right of the middle one. Columns of the same line side by side. A line that climbs, its letters falling away. One word standing alone for 2 s. Used: the nine, the climb, strokes (since before).
+- DdRD1l_NH7_: tiny, then huge, a new face for nearly every word. A word stacked and cut off at the edges. Words in a ring, a heart, a small box. Two phrases printed over each other. Used: stack, second face. Not used: ring, heart.
+- DhZnTEJpMyT: halves of a line in opposite corners, slanted, the figure free between them. Tall words on both sides. Strips of the title in outlined letters along the edges, always moving. A dozen white labels piling up before a cut. Blur for 0.2 s at a cut. Used: corners, slant, outlines, labels. Not used: title strips, blur.
+- DgSeR6PRtUv: every line has its own stage and colours. Letters leaning each their own way and never still. Letters falling through a wire box. Words on the walls of a room that turns. Thick letters climbing. A spiral that shuts to a line between two scenes. Used: leaning letters, climb. Not used: the room, the wire box.
+- Dg4GZkYMhG4: a black band across the whole page, letters typed on it far apart and drifting, while everything else breaks. Used: the band.
+- Df8UwjnzxRq: two short rows, the second one set in, in the same place all the time. Used: rows (since before).
+- DgZEdpPoZoE, DfmK6hhiuQW, DgLI36JI-AU, DRKRH_KjkAw: words as parts of the poster. Cut off at the edge, turned a quarter, a big one with a tiny one beside it, letters that fall into bars. Used: none yet.
+- DgLn3SkIKDf, DhD2GDLIkDS, Dg93OUGo7Jv, Dfa_7AxK3_x: hardly any words.
+
 ## Lyrics speed test (2026-12-31)
 
 Ryzen 5 4600H, RX 5500M 4 GB, Chrome started with `--force_high_performance_gpu` (without it Chrome picks the built-in graphics).

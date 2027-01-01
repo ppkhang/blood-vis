@@ -341,7 +341,7 @@ export function keyWord(run) {
   }
   return best;
 }
-const MOVES = 4, mark = text => [...text].reduce((a, x) => a * 31 + x.codePointAt(0) >>> 0, 7);
+const MOVES = 8, mark = text => [...text].reduce((a, x) => a * 31 + x.codePointAt(0) >>> 0, 7);
 /** The part of the song each line is in, as { seed, move, dir }: a new one starts after a break, and where the chorus starts or ends. A part keeps to one way in, from one side and then the other. The chorus always has the same one, and no other part has that. */
 function songParts(lines, chorus, key) {
   const first = lines.findIndex((_, k) => chorus(k)), loud = first < 0 ? null : mark(key(lines[first]));

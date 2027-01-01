@@ -124,15 +124,17 @@ const solid = program(`
     // Strips that were just hit light up.
     o = vec4(max(l + (fract(tag) - .5) * .12, hot * .6), 1. - smoothstep(.6, 1.4, min(e.x, e.y)), fract(length(at) * .28 + tag * .013), 1);
   }`);
-// The lyrics, one box a character. Red is 1 for the front and 0.5 for the shadow.
+// The lyrics, one box a character. Red is 1 for the front, 0.5 for the shadow and 0.25 for what has the colour of the page: letters in boxes, and the inside of outlines.
 const glyph = program(`
-  layout(location = 0) in vec4 at; layout(location = 1) in vec4 cell; uniform float roll, wide; out vec2 uv; flat out float side;
+  layout(location = 0) in vec4 at; layout(location = 1) in vec4 cell; layout(location = 2) in vec2 lean; uniform float roll, wide; out vec2 uv; flat out float side;
   void main() {
-    vec2 k = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * (at.xy + (k - .5) * at.zw);
+    vec2 k = vec2(gl_VertexID & 1, gl_VertexID >> 1), q = (k - .5) * at.zw;
+    q.x += q.y * lean.y;
+    vec2 p = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * (at.xy + mat2(cos(lean.x), sin(lean.x), -sin(lean.x), cos(lean.x)) * q);
     uv = vec2(mix(cell.x, cell.y, k.x), (1. - k.y + cell.w) / 3.);
     side = cell.z;
     gl_Position = vec4(p.x * 2. / wide, p.y * 2., 0, 1);
-  }`, `in vec2 uv; flat in float side; uniform sampler2D sheet; out vec4 o; void main() { if (texture(sheet, uv).a < .5) discard; o = vec4(side, 0, 0, 1); }`);
+  }`, `in vec2 uv; flat in float side; uniform sampler2D sheet; out vec4 o; void main() { vec4 t = texture(sheet, uv); if (t.a < .5) discard; o = vec4(t.r > .5 ? .25 : side, 0, 0, 1); }`);
 const FULLSCREEN = `out vec2 uv; void main() { uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(uv * 2. - 1., 0, 1); }`;
 const page = program(FULLSCREEN, `
   in vec2 uv; out vec4 o;
@@ -241,7 +243,8 @@ const page = program(FULLSCREEN, `
       for (int i = 0; i < 4; i++) { float d = abs(dot(ink[i] - ink[k], vec3(.3, .6, .1))); if (i == k) continue; if (d > most) { less = most; mid = far; most = d; far = i; } else if (d > less && ink[i] != ink[far]) { less = d; mid = i; } }
       bool behind = wordOn < 1.5 && top >= 0 && get((from - box[top].xy) * look[top].x + look[top].yz).a > .5;
       for (int i = 0; i < 8; i++) { vec4 e = textureLod(words, at + vec2(cos(float(i) * .785) * res.y / res.x, sin(float(i) * .785)) * .011, 0.); edge = max(edge, behind ? step(.75, e.r) : e.a); }
-      if (w.r > .75) c = ink[far]; else if (w.a > .5 && !behind) c = ink[mid]; else if (edge > .5) c = ink[k];
+      bool own = w.a > .5 && w.r < .4;
+      if (w.r > .75) c = ink[far]; else if (w.a > .5 && !own && !behind) c = ink[mid]; else if (edge > .5 || own) c = ink[k];
     }
     o = vec4(c, 1);
   }`);
@@ -734,11 +737,13 @@ export function step(dt, ear) {
     gl.uniform1i(glyph.u('sheet'), 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, typeBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, words.data);
+    gl.bufferSubData(gl.ARRAY_BUFFER, words.data.byteLength, words.lean);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, words.data.byteLength); gl.vertexAttribDivisor(2, 1);
     for (const i of [0, 1]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16); gl.vertexAttribDivisor(i, 1); }
     gl.uniform1f(glyph.u('roll'), snap * snapRoll * 0.5);
     gl.uniform1f(glyph.u('wide'), W / H);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, words.COUNT);
-    for (const i of [0, 1]) { gl.vertexAttribDivisor(i, 0); gl.disableVertexAttribArray(i); }
+    for (const i of [0, 1, 2]) { gl.vertexAttribDivisor(i, 0); gl.disableVertexAttribArray(i); }
   }
   canvas.dataset.word = word.word;
 
@@ -817,7 +822,7 @@ try {
   sheetTex = texture(words.sheet.width, words.sheet.height);
   typeBuffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, typeBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, words.data.byteLength, gl.STREAM_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, words.data.byteLength + words.lean.byteLength, gl.STREAM_DRAW);
   $('words').onchange = e => {
     words.reset();
     const say = (m, failed) => {

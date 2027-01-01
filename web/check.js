@@ -208,7 +208,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn, short, show, data, reset, sounds } = await import('./words.js'), { titles, tags, linesOf, align, slide, keep, sharpen, again: like, plan } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset, sounds } = await import('./words.js'), { titles, tags, patient, linesOf, align, slide, keep, sharpen, again: like, plan } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -298,6 +298,9 @@ export async function lyrics() {
   // They leave one by one in the order they came, also when sung fast, when the last one is held, and when another line follows at once.
   const leaving = (gap, quiet, next = []) => { const pa = { text: 'ぱたぱたぱた', at: 1, out: 1.5 + gap * 3, times: [0, 0, 1, 1, 2, 2].map(k => 1 + k * gap) }, seen = []; reset(); for (let k = 0; k < 360; k++) { show([pa, ...next.map(n => ph(n, pa.out, pa.out + 1))], k / 60, 1 / 60, { sung: k / 60 < quiet }, 1.78, true); if (next.length && k / 60 >= pa.out - 0.03) break; seen.push(data.reduce((a, v, i) => a + (i % 8 === 6 && v === 1 && data[i - 4] > 0), 0)); } return seen; };
   tests.leave = [[0.1, 0], [0.3, 0], [0.3, 3.5], [0.3, 0, ['いぬ']]].every(a => { const c = leaving(...a), top = c.lastIndexOf(6); return top > 0 && c.slice(top).every((v, i, s) => !i || (v <= s[i - 1] && s[i - 1] - v <= 2)) && (a[2] || c.at(-1) === 0); });
+  // A site that does not answer is asked again, but not for ever, and not when it refuses.
+  const asked = async (...says) => { let n = 0; const got = await patient(async () => { const s = says[n++]; if (s === 'hangs') await new Promise(r => setTimeout(r, 150)); if (s) throw new Error(s); return 'ok'; }, [1, 1], 100).catch(() => 'down'); return got + n; };
+  tests.patient = (await Promise.all([asked(''), asked('503', ''), asked('timed out', '429', ''), asked('500', '500', '500', ''), asked('404', ''), asked('hangs', '')])).join() === 'ok1,ok2,ok3,down3,down1,down1';
   // Stairs only where they mean something: down for falling, up for flying and on the way into a chorus.
   const slope = (text, more = {}) => { reset(); show([{ ...ph(text, 1, 3), ...more }], 2, 0.3, {}, 1.78, true); const c = []; for (let i = 0; i < data.length; i += 8) if (data[i + 6] === 1) c.push([data[i], data[i + 1]]); return c.at(-1)[0] - c[0][0] < 0.01 ? 0 : Math.sign(Math.round((c.at(-1)[1] - c[0][1]) * 100)); }, lined = plan([], [], ['かぜがふく', 'ねこがなく', 'いぬがなく', 'あめがふる', 'ねこがなく', 'いぬがなく'].map((t, k) => ({ guess: false, chars: [...t].map((c, i) => [c, k * 4 + i * 0.3, 1, 0, 1]) })));
   tests.stairs = slope('星が落ちた') === -1 && slope('鳥が飛ぶよ') === 1 && slope('falling') === -1 && slope('飛べない鳥') === -1 && slope('お洒落ねこ') === 0 && slope('ねこがいる', { lead: true }) === 1 && lined.filter(p => p.lead).every(p => 'かぜがふくあめがふる'.includes(p.text)) && lined.some(p => p.lead);

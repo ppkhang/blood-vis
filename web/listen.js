@@ -1,7 +1,7 @@
 // The lyrics ear, in its own thread: reads a whole song file ahead of the music with ReazonSpeech k2-v2, looks the lyrics up
 // on lrclib.net, and sends back which word to show when, better and better as it gets further.
 import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
-import { titles, linesOf, align, written, slide, sharpen, again, plan } from './lines.js';
+import { titles, patient, linesOf, align, written, slide, sharpen, again, plan } from './lines.js';
 
 const RATE = 16000, WINDOW = 8, EDGE = 0.5, PAD = 0.5, MATCH = 0.3;
 ort.env.wasm.wasmPaths = { wasm: new URL('./models/lib/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href };
@@ -168,7 +168,7 @@ async function lookUp(name, tag) {
   const found = await Promise.all([lrclib, vocadb('vocadb.net', 'VocaDB'), vocadb('utaitedb.net', 'UtaiteDB')].map(async ask => {
     const got = new Map();
     for (const q of titles(name, tag)) {
-      try { for (const s of await ask(q)) got.set(s.id, s); } catch { down++; break; }
+      try { for (const s of await patient(() => ask(q))) got.set(s.id, s); } catch { down++; break; }
       await wait(300);
     }
     return [...got.values()];

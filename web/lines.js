@@ -350,3 +350,14 @@ export function plan(heard, eager, lines) {
   all.sort((a, b) => a.at - b.at);
   return all.map((p, i) => ({ ...p, out: Math.min(all[i + 1]?.at - 0.03 || Infinity, Math.max(p.at + 0.9, p.times.at(-1) + 1.1)) })).filter(p => p.out - p.at > 0.12);
 }
+
+/** Asks again when a site does not answer: after 1 and then 3 seconds. Not once 10 have gone by: a site that hangs would only keep the song waiting. What it refuses (4xx) it will refuse again, except when it says "too many" (429). */
+export async function patient(ask, rest = [1000, 3000], most = 10000) {
+  const began = performance.now();
+  for (let i = 0; ; i++) {
+    try { return await ask(); } catch (e) {
+      if (i >= rest.length || performance.now() - began > most || /^4(?!29)\d\d$/.test(e.message)) throw e;
+      await new Promise(r => setTimeout(r, rest[i]));
+    }
+  }
+}

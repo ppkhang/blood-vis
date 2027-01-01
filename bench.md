@@ -389,3 +389,11 @@ Song files only, before the song starts. The singer and the drums are heard alon
 - `split()`: every hit arrives once at 30 and 144 frames a second, none after a jump, and leftovers do not count as a singer.
 - `film('chorus')`, which does not use the split, flashed 4.5 to 7.5 times in its worst second over six runs. The 4 noted before was a lucky run.
 - No singer: two made-up songs give a voice 0.2 and 0 % of the time and no new lines. A real instrumental was not tried. Nobody checked whether some of the kicks that are gone on Larping were real.
+
+## Fewer big blocks of colour (2027-01-01)
+
+A frame counts as crowded when three or more colours each fill at least a tenth of the picture in solid blocks. Two stretches of 50 s per song, twice each, before and after.
+
+- Larping 17.8 % of frames before, 3.1 % after. YOUNG GIRL A 6.0 and 2.6 %.
+- Usual change and top tenth stay: Larping 12.2 / 39.7 and 12.6 / 39.6, YOUNG GIRL A 15.8 / 41.2 and 14.6 / 40.0.
+- The worst layouts were `thirds`, `slant` and `rows`, whose windows each had another ground colour.

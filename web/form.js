@@ -143,45 +143,48 @@ const page = program(FULLSCREEN, `
   uniform int boxes; uniform float tick, seed, frozen, melt, force; uniform vec2 glitch[2]; uniform sampler2D words; uniform float wordOn, grain, frame; uniform vec2 echo, pluck; uniform float wipe;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   vec4 get(vec2 q) { return textureLod(form, vec2(q.x * res.y / res.x, q.y) + .5, 0.); }
+  // The ink for a job (0 ground, 1 main, 2 second, 3 spark) in a window. Windows 0 to 3 start at another ink each. 4 is the page with ground and main swapped.
+  vec3 tone(int k, int n) { return ink[k < 4 ? (k + n) % 4 : n < 2 ? 1 - n : n]; }
   vec3 tones(vec4 f, int k) {
-    vec3 c = f.r > .74 ? ink[(k + 1) % 4] : f.r > .42 ? ink[(k + 2) % 4] : ink[(k + 3) % 4];
-    return mix(mix(ink[k], c, f.a), ink[k], f.g * f.a * .8);
+    // The fourth colour only where the light hits hardest: on the whole dark side it made one more big block.
+    vec3 c = tone(k, f.r > .93 ? 3 : f.r > .74 || f.r < .42 ? 1 : 2);
+    return mix(mix(tone(k, 0), c, f.a), tone(k, 0), f.g * f.a * .8);
   }
   vec3 paint(vec2 q, int m, int k) {
     if (m == 1) { // one-bit print
       vec4 f = get(q); vec2 d = floor(gl_FragCoord.xy / 2.);
       float bayer = (mod(d.x, 2.) * 2. + mod(d.y, 2.) * 3. - 4. * mod(d.x, 2.) * mod(d.y, 2.) + .5) / 4.;
-      return f.a > .5 && f.r > .25 + bayer * .5 ? ink[(k + 1) % 4] : ink[k];
+      return f.a > .5 && f.r > .25 + bayer * .5 ? tone(k, 1) : tone(k, 0);
     }
     if (m == 2) { // foil
       vec4 f = get(q); vec3 c = .72 + .28 * cos(6.283 * (f.b * 1.6 + f.r * .7 + vec3(0, .33, .62)));
       c = mix(c, vec3(1), step(.86, f.r));
-      return mix(ink[k], c, f.a);
+      return mix(tone(k, 0), c, f.a);
     }
-    if (m == 3) { vec4 f = get(q); return mix(ink[k], ink[(k + 1) % 4], f.g * f.a); } // wires
+    if (m == 3) { vec4 f = get(q); return mix(tone(k, 0), tone(k, 1), f.g * f.a); } // wires
     if (m == 4) { // halftone dots
       mat2 t = mat2(.8, .6, -.6, .8); float z = 46. * grain; vec2 d = t * q * z, n = floor(d) + .5; vec4 f = get(n / z * t);
-      return length(d - n) < f.a * (.2 + f.r * .5) ? ink[(k + 1) % 4] : ink[k];
+      return length(d - n) < f.a * (.2 + f.r * .5) ? tone(k, 1) : tone(k, 0);
     }
     if (m == 7) { // made of little signs
       vec2 z = vec2(52, 34) * grain, d = q * z, n = floor(d), e = floor(fract(d) * vec2(5, 7)); vec4 f = get((n + .5) / z);
       bool on = e.x < 4. && e.y < 6. && hash(vec2(min(e.x, 3. - e.x), e.y) + floor(f.r * 9.) * 7.) < .55;
-      return f.a > .5 && on ? ink[(k + (f.r > .7 ? 3 : 1)) % 4] : ink[k];
+      return f.a > .5 && on ? tone(k, f.r > .7 ? 3 : 1) : tone(k, 0);
     }
-    if (m == 8) { vec4 f = get(q); return f.a > .5 ? ink[(k + (fract(f.b * 12. * grain) < .5 ? 1 : 2)) % 4] : ink[k]; } // contour bands
+    if (m == 8) { vec4 f = get(q); return f.a > .5 ? tone(k, fract(f.b * 12. * grain) < .5 ? 1 : 2) : tone(k, 0); } // contour bands
     if (m == 9) return tones(get((floor(q * 26. * grain) + .5) / 26. / grain), k); // big pixels
     if (m == 12) { // strings: thicker where the light falls, a few run on across the page
       float shake = pluck.x * .007 * sin(pluck.y + floor(q.y * 9.) * 2.) * sin(q.x * 7.);
       vec4 f = get(q + vec2(0, shake)); float y = (q.y + shake + f.b * f.a * .05) * 64., d = abs(fract(y) - .5) * 2., w = fwidth(q.y) * 128.;
-      vec3 c = mix(ink[k], f.r > .62 ? ink[(k + 2) % 4] : ink[(k + 1) % 4], f.a * smoothstep(-w, w, .22 + .7 * f.r - d));
+      vec3 c = mix(tone(k, 0), f.r > .62 ? tone(k, 2) : tone(k, 1), f.a * smoothstep(-w, w, .22 + .7 * f.r - d));
       float s = abs(fract((q.y + shake * 2.) * 9.) - .5) / 9.;
-      return mix(c, ink[(k + 3) % 4], (1. - f.a) * (1. - smoothstep(.0008, .0008 + fwidth(q.y), s)));
+      return mix(c, tone(k, 3), (1. - f.a) * (1. - smoothstep(.0008, .0008 + fwidth(q.y), s)));
     }
-    if (m == 5) return get(q).a > .5 ? ink[(k + 1) % 4] : ink[k]; // cut-out
+    if (m == 5) return get(q).a > .5 ? tone(k, 1) : tone(k, 0); // cut-out
     if (m == 6) { // light: glow on the ground colour
-      vec4 f = get(q); vec3 c = ink[k] + ink[(k + 1) % 4] * f.a;
+      vec4 f = get(q); vec3 c = tone(k, 0) + tone(k, 1) * f.a;
       float spin = hash(gl_FragCoord.xy + tick) * 6.283;
-      for (int i = 1; i < 18; i++) { float w = float(i) / 18., r = w * w * .22 * (.5 + hash(gl_FragCoord.yx + float(i) + tick)); c += mix(ink[(k + 1) % 4], ink[(k + 2) % 4], w) * get(q + vec2(cos(spin + float(i) * 2.4), sin(spin + float(i) * 2.4)) * r).a * .11; }
+      for (int i = 1; i < 18; i++) { float w = float(i) / 18., r = w * w * .22 * (.5 + hash(gl_FragCoord.yx + float(i) + tick)); c += mix(tone(k, 1), tone(k, 2), w) * get(q + vec2(cos(spin + float(i) * 2.4), sin(spin + float(i) * 2.4)) * r).a * .11; }
       return c;
     }
     return tones(get(q), k);
@@ -229,8 +232,8 @@ const page = program(FULLSCREEN, `
       vec2 d = abs(e) - box[i].zw; float in_ = cut == 1 ? length(e) - box[i].z : cut == 3 ? abs(e.x) + abs(e.y) - box[i].z : max(d.x, d.y);
       if (in_ < 0.) { top = i; rim = in_; }
     }
-    if (top > 0 && rim > -frame) c = ink[(int(shift[top]) + 1) % 4];
-    else if (top >= 0) c = paint((from - box[top].xy) * look[top].x + look[top].yz, int(kind[top]), (int(shift[top]) + bump) % 4);
+    if (top > 0 && rim > -frame) c = tone(int(shift[top]), 1);
+    else if (top >= 0) c = paint((from - box[top].xy) * look[top].x + look[top].yz, int(kind[top]), bump > 0 ? (int(shift[top]) + bump) % 4 : int(shift[top]));
     // Bigger flat copies of the form behind it, on the page itself only.
     if (top == 0 && echo.x > 0. && int(kind[0]) != 6) {
       vec2 p = from - box[0].xy;
@@ -240,7 +243,7 @@ const page = program(FULLSCREEN, `
     // The form stands between them and their shadow, but the deep one of the chorus is always whole.
     if (wordOn > .5) {
       vec2 spot = whole + torn, at = vec2(spot.x * res.y / res.x, spot.y) + .5; vec4 w = textureLod(words, at, 0.); float edge = 0.;
-      int k = top < 0 ? 0 : int(shift[top]) % 4, far = k, mid = k; float most = -1., less = -1.;
+      int k = top < 0 ? 0 : shift[top] > 3.5 ? 1 : int(shift[top]), far = k, mid = k; float most = -1., less = -1.;
       for (int i = 0; i < 4; i++) { float d = abs(dot(ink[i] - ink[k], vec3(.3, .6, .1))); if (i == k) continue; if (d > most) { less = most; mid = far; most = d; far = i; } else if (d > less && ink[i] != ink[far]) { less = d; mid = i; } }
       bool behind = wordOn < 1.5 && top >= 0 && get((from - box[top].xy) * look[top].x + look[top].yz).a > .5;
       for (int i = 0; i < 8; i++) { vec4 e = textureLod(words, at + vec2(cos(float(i) * .785) * res.y / res.x, sin(float(i) * .785)) * .011, 0.); edge = max(edge, behind ? step(.75, e.r) : e.a); }
@@ -404,6 +407,8 @@ function cut(big, then = ago && scenes.filter(x => x.tier === tier && Math.abs(x
   const seats = seat(band, boxes.slice(1).map(b => b.at[2] * (b.at[3] || b.at[2])));
   boxes.forEach((b, i) => { b.part = seats[i - 1]; });
   if (tier > 1 && !mild) [[0.4, 0.36, 0.09, 0.08], [-0.42, -0.1, 0.06, 0.14], [0.16, -0.4, 0.13, 0.05]].forEach(([x, y, w, h], i) => boxes.push({ ...box(x * a * way, y, w, h, inside[turnOf++ % inside.length], 1 + i % 3, 1.5 + i * 0.5), need: 0.35 + i * 0.22 }));
+  // Only small windows get a ground of their own. Big ones take the page's two main colours, as they are or swapped, or the picture becomes a flag.
+  boxes.forEach((b, i) => { if (i && b.at[2] * (b.at[3] || b.at[2]) * 4 / a > 0.05) b.shift = b.shift % 2 ? 4 : 0; });
   boxes.forEach((b, i) => { b.grown = rise > b.need ? 1 : 0; b.enter = i ? 0.5 + 0.45 * i / boxes.length : 0; });
   // Windows fly in one after another, from alternate sides, and brake into place.
   boxes.forEach((b, i) => {

@@ -152,7 +152,22 @@ Built-in chip, half precision model, four tracks: 7 s of song in 2.8 s. 70 to 98
 
 - The split stayed at least 12 s ahead, so it is the picture that suffers, not the split.
 - Reading lyrics took 41 s without and 47 s with it. Free memory went from 6 GB to 0.6 GB with both, too tight.
-- So on the built-in chip: split all of it before the song starts, or not at all. Not measured yet on the RX 5500M, where it is four times faster.
+- So on the built-in chip: split all of it before the song starts, or not at all.
+
+The same on the RX 5500M, drawing and splitting both on it, Chrome at 1920x955:
+
+| | Song starts after | Split done after | Frames a second | Time in frames over 50 ms | Longest |
+|---|---|---|---|---|---|
+| YOUNG GIRL A, no split | 1 s | | 144 | 0% | 42 ms |
+| Splitting while it plays | 13 s, first run, loads the model | 36 s | 89 | 39% | 306 ms |
+| Lyrics on, no split | 28 s | | 144 | 0% | 7 ms |
+| Lyrics on, splitting | 37 s | 28 s | 143 | 0.7% | 167 ms |
+| Larping, no split | 1 s | | 144 | 0% | 7 ms |
+| Splitting while it plays | 3 s | 18 s | 89 | 39% | 292 ms |
+
+- It freezes for about 0.3 s again and again until the split is done, then runs as usual. The split is never less than 13 s ahead.
+- With lyrics on the split is done before the reading is, so nothing freezes, but the wait is 9 s longer. Lowest free memory seen 2.6 GB.
+- So here too: split before the song starts. One run each.
 
 ## Lyrics speed test (2026-12-31)
 

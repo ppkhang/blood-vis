@@ -6,6 +6,8 @@ export const COUNT = MOST * 4;
 const FAST = 0.8, STAY = 0.8, HOLD = 2.5;
 // How much bigger the word is that the singer stays on.
 const BIG = 1.4;
+// Jumping sounds leave in the order they came, as far apart as they were sung but never more than this, in seconds.
+const APART = 0.18;
 const cutter = new Intl.Segmenter('ja', { granularity: 'word' });
 
 /** Whole words of two characters or more in one reading, since single ones are mostly cut-off pieces: every character sure, none touching the ends, where words get cut in half. */
@@ -97,7 +99,7 @@ function place({ text, chorus, big, fold = 0, run = [text], nth = 0, lead = fals
   // Too much English for one row: the second starts at the word nearest the middle.
   const starts = all > 10.5 ? c.map((x, i) => i).filter(i => i && c[i - 1] === ' ') : [];
   let turn = starts.length ? starts.reduce((a, i) => Math.abs(left(i) - all / 2) < Math.abs(left(a) - all / 2) ? i : a) : c.length, rows = [left(turn), all - left(turn)], n = Math.max(...rows), spots;
-  let tall, size, middle, row = 0, loose = false;
+  let tall, size, middle, row = 0, loose = null;
   if (!pair) {
     // A whole line goes down or across, never both. Down reads from the right. Loud parts get the big shapes, quiet ones stand at the edges.
     const line = hash(run.join('')), m = c.length, big2 = chorus || power > 0.6;
@@ -136,7 +138,7 @@ function place({ text, chorus, big, fold = 0, run = [text], nth = 0, lead = fals
       size /= 0.9;
       spots = c.map((_, i) => { const k = jumps[i], o = land[k] ?? { x: 0, y: 0 }; return [o.x / size + left(i) + wide[i] / 2 - boxes[k].mid, o.y / size]; });
       middle = [0, 0];
-      loose = true;
+      loose = jumps;
     }
   } else {
     // Two up at once, in different sizes: both down, one at each side, or both across, one in each half.
@@ -198,7 +200,7 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
         pair = aspect > 1 && run.every(down) && hash(run.map(p => p.text).join('')) % 5 < 3 ? 'down' : 'across';
       }
       if (stays) top.end = top.p.out + STAY;
-      cards = [...(stays ? [top] : []), top = { p, slot, feel: [], look: place(p, aspect, power, pair, stays ? top.look : null, slot) }];
+      cards = [...(stays ? [top] : []), top = { p, slot, feel: [], gone: [], look: place(p, aspect, power, pair, stays ? top.look : null, slot) }];
       log.push({ word: p.text, late: +(t - p.at).toFixed(3) });
     }
     top.end = p.out;
@@ -209,11 +211,19 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
   for (const c of cards) draw(c, t, c === top ? held : 0, force, calm);
   return { on: cards.length > 0, word: cards.at(-1)?.p.text ?? '', chorus: !!cards.at(-1)?.p.chorus };
 }
-function draw({ p, look, slot, end, feel }, t, held, force, calm) {
-  const { aspect, loose, size, middle, tall, wide, more, at, first } = look, last = p.times.length - 1, leave = Math.min(1, (end - t) / (calm ? 0.15 : 0.06)), grow = 1 + nudge * 0.07, box = slot * MOST * 2;
+/** When jumping sound `k` leaves, for a phrase that ends at `end`. `loose`: which sound each character belongs to. */
+export function leaves(loose, times, k, end) {
+  const many = loose.at(-1);
+  return end - (many - k) * (many ? Math.min(APART, (times[loose.indexOf(many)] - times[0]) / many) : 0);
+}
+function draw({ p, look, slot, end, feel, gone }, t, held, force, calm) {
+  const { aspect, loose, size, middle, tall, wide, more, at, first } = look, last = p.times.length - 1, grow = 1 + nudge * 0.07, box = slot * MOST * 2;
   p.times.forEach((when, i) => {
     const since = t - p.times[first[i]] + 0.03, age = t - when + 0.03;
     if (since < 0) return;
+    // One that has left stays away, also when the end moves on because the last one is held.
+    const until = loose ? leaves(loose, p.times, loose[i], end) : end, leave = Math.min(1, (until - t) / (calm ? 0.15 : 0.06));
+    if (loose && (gone[loose[i]] ||= leave <= 0)) return;
     // Each one is as big as it was sung, and stays so. The page needs a moment to hear how hard that is.
     if (since < 0.2 || feel[i] === undefined) feel[i] = force;
     const shout = Math.max(0, Math.min(1, (feel[i] - 0.78) / 0.17)), soft = Math.max(0, Math.min(1, (0.52 - feel[i]) / 0.25)), s = size * grow * more[i] * (1 + shout * 0.08 - soft * 0.2);

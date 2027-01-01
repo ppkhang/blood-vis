@@ -3,12 +3,13 @@ import { analyser, lyrics, songTime, mild, drive } from './sound.js';
 import * as words from './words.js';
 import { newBand, listen, seat, move } from './band.js';
 import { newMemory, remember, recall } from './memory.js';
+import { FRAGMENT, SCALE, SHEEN, splashing, strike } from './metal.js';
 
 const KICK = 0, SNARE = 1, HAT = 2, DROP = 5, BANDS = 1168, HITS = 1312, FULL = 36, BUSY = 37, BRIGHT = 38, BASS = 39, FORM = 44;
 const NOTE = 48, PITCH = 49, CHORD = 50, BUILD = 51, GAP = 52, BPM = 53, BEAT = 54, HUSH = 56, POWER = 43, TIER = 13, LEVEL = 3, LEAD = 17, BENT = 18, HOLDS = 19, VOICE = 25, SHIFT = 26, STRAIN = 27, PHRASE = 10, MOVED = 11, STROKE = 12, WEIGHT = 32, SCENE = 34, BREAK = 33, RIFF = 21, PHASE = 55;
 const STATE = 2402, BINS = 1024, FLOATS = 258048, VERTS = FLOATS / 4, MAX = 12;
 const LIGHT = 0, FLOWER = 1, MACHINE = 2, BLADE = 3, CITY = 4, TUNNEL = 5, WAVE = 6, RIBBON = 7;
-const $ = id => document.getElementById(id), canvas = $('c'), calm = $('calm');
+const $ = id => document.getElementById(id), canvas = $('c'), calm = $('calm'), metal = $('metal');
 calm.checked = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rnd = Math.random, pick = a => a[Math.floor(rnd() * a.length)];
 
@@ -29,6 +30,7 @@ const INKS = [
   ['0000ff ffffff ff0a1e a8ff00', 'ff0f5f f4f4f4 000000 5dffb0', '050507 ff0a1e ffffff c8ff00', 'ff0a1e ffffff 000000 ffe600'],
   ['000000 ffd400 ffffff 6a2bff', 'ffc400 000000 5a00ff ffffff'],
 ].map(set => set.map(hex));
+const SHINES = SHEEN.map(set => set.map(hex));
 // One job each, always the same, so the eye can learn it.
 // The singer decides when things change:
 //   a new line: next layout and camera   up or down in their range: new colours   back after a rest: new form
@@ -181,6 +183,12 @@ const page = program(FULLSCREEN, `
       for (int i = 1; i < 18; i++) { float w = float(i) / 18., r = w * w * .22 * (.5 + hash(gl_FragCoord.yx + float(i) + tick)); c += mix(ink[(k + 1) % 4], ink[(k + 2) % 4], w) * get(q + vec2(cos(spin + float(i) * 2.4), sin(spin + float(i) * 2.4)) * r).a * .11; }
       return c;
     }
+    if (m == 10) { // chrome: five flat tones from black over its colour to white
+      vec4 f = get(q); vec3 hue = ink[(k + 2) % 4]; float x = f.r * 4.6, w = clamp(fwidth(x), .02, .5) * .6, n = floor(x - .5) + smoothstep(.5 - w, .5 + w, fract(x - .5));
+      vec3 c = mix(hue * .1, hue * .5, clamp(n, 0., 1.)); c = mix(c, hue, clamp(n - 1., 0., 1.)); c = mix(c, mix(hue, vec3(1), .65), clamp(n - 2., 0., 1.)); c = mix(c, vec3(1), clamp(n - 3., 0., 1.));
+      float e = clamp(fwidth(f.a), .02, .5);
+      return mix(ink[k], c, smoothstep(.5 - e, .5 + e, f.a));
+    }
     return tones(get(q), k);
   }
   // Every glitch moves whole pieces in one jump, and s picks which pieces.
@@ -245,6 +253,7 @@ const page = program(FULLSCREEN, `
     }
     o = vec4(c, 1);
   }`);
+const pour = program(FULLSCREEN, FRAGMENT);
 const show = program(FULLSCREEN, `
   in vec2 uv; out vec4 o; uniform sampler2D page, type; uniform float split, flip; uniform vec2 res;
   void main() {
@@ -259,7 +268,7 @@ const show = program(FULLSCREEN, `
 const texture = (w, h, format = gl.RGBA8) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR); return t; };
 const target = t => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return f; };
 const type = document.createElement('canvas'), g = type.getContext('2d');
-let W, H, made = [], smooth, formTex, formTo, wordTex, wordTo, pages, pageTo, typeTex;
+let W, H, made = [], smooth, metalTex, metalTo, formTex, formTo, wordTex, wordTo, pages, pageTo, typeTex;
 // How much of the full resolution is drawn. Late frames pile up, and then the picture runs behind the music.
 let sharp = 1;
 function resize() {
@@ -273,13 +282,15 @@ function resize() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, smooth);
   const rb = [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].map(([f, a]) => { const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 2, f, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, a, gl.RENDERBUFFER, r); return r; });
   formTex = texture(W, H);
+  metalTex = texture(Math.ceil(W * SCALE), Math.ceil(H * SCALE));
+  metalTo = target(metalTex);
   wordTex = texture(W, H);
   pages = [texture(W, H), texture(W, H)];
   typeTex = texture(W, H);
   formTo = target(formTex);
   wordTo = target(wordTex);
   pageTo = pages.map(target);
-  made = [...[smooth, formTo, wordTo, ...pageTo].map(x => ['Framebuffer', x]), ...rb.map(x => ['Renderbuffer', x]), ...[formTex, wordTex, typeTex, ...pages].map(x => ['Texture', x])];
+  made = [...[smooth, formTo, metalTo, wordTo, ...pageTo].map(x => ['Framebuffer', x]), ...rb.map(x => ['Renderbuffer', x]), ...[formTex, metalTex, wordTex, typeTex, ...pages].map(x => ['Texture', x])];
   letterAt = -1;
 }
 
@@ -306,6 +317,7 @@ let looks = [], silent = 0, played = 0;
 // Speed. A hit throws everything into motion in one frame, then it brakes hard and glides, never quite stopping.
 // `flow` is the clock all movement runs on, `rush` how fast it still runs from the last hit, `way` which way the camera turns.
 // `gentle`: the look on show is the quiet one of mild songs. `glide`: how far the camera still is from its next place. `pluck`: the strings shaking.
+let melted = 0.5; // how far the metal has come apart into drops, in near silence
 let gentle = false, glide = [0, 0, 0], pluck = 0;
 // A scene starts almost empty and fills up: first the form, strip by strip, then the windows. Hits fill it, and time does the rest.
 // `filled` is where it began, `scored` what the hits added, `fill` how full it is now. FILLS: about how many seconds each step takes, longer without hits.
@@ -412,7 +424,7 @@ function reshape(s, next) {
     // HARD comes in with a body LIVE already showed, and its own come next: everything new at once is too big a step.
     const from = !mild && tier === HARD && looks[LIVE];
     if (from) order.sort((a, b) => from.order.includes(b) - from.order.includes(a));
-    looks[tier] = { order: order.slice(0, 3), set: mild && looks.find(Boolean)?.set || [...(mild ? DUSK : INKS[tier])].sort(() => rnd() - 0.5).slice(0, 2), prints: pick(steps()[tier].prints), next: 0 };
+    looks[tier] = { order: order.slice(0, 3), set: mild && looks.find(Boolean)?.set || [...(metal.checked ? SHINES[mild ? Math.min(1, tier) : tier] : mild ? DUSK : INKS[tier])].sort(() => rnd() - 0.5).slice(0, 2), prints: metal.checked ? [10, 10, ...pick(steps()[tier].prints).slice(1).filter(k => k !== 10 && k !== 12)] : pick(steps()[tier].prints), next: 0 };
   }
   const look = looks[tier];
   if (next) look.next++;
@@ -490,7 +502,7 @@ function frame(t) {
   if (!stepped) step(dt, analyser);
 }
 
-let stepped = false;
+let stepped = false, poured = metal.checked;
 /** Lets check.js drive the page frame by frame instead of the clock. */
 export const takeOver = on => { stepped = on; };
 export const clock = () => now;
@@ -508,7 +520,7 @@ export function step(dt, ear) {
   const s = new Float32Array(blood.memory.buffer, state, 64).slice();
   // The two loudest looks flash too much for this switch, whatever is taken out of them.
   if (still) s[TIER] = Math.min(s[TIER], LIVE);
-  if (mild !== gentle) { gentle = mild; looks = []; scenes = []; tints = []; left = []; ago = 0; cutAt = -9; }
+  if (mild !== gentle || poured !== metal.checked) { gentle = mild; poured = metal.checked; looks = []; scenes = []; tints = []; left = []; ago = 0; cutAt = -9; }
   // How hard the whole song drives says how high it can go, on the line from 1, the start of CALM, to 8, the end of PEAK. The exact intensity goes with it.
   // Songs that only get to LIVE are there where others are HARD, mild ones only at their very top.
   const roof = mild ? 4 : 4 + 4 * Math.min(1, Math.max(0, (drive - 0.46) / 0.17));
@@ -681,7 +693,8 @@ export function step(dt, ear) {
   asks.set([...much.slice(0, 4), flow, burst < 0.02 ? 0 : burst, s[BASS], s[BRIGHT], variant % 64, turn]);
   asks.set(new Float32Array(blood.memory.buffer, state + BANDS * 4, 32).map(v => v * (0.35 + s[POWER] * 0.9)), 10);
   asks.set([...struck, ...much.slice(4)], 42);
-  blood.vis_form(formAt, FLOATS, asksAt, 56);
+  melted = ease(melted, tier ? 0 : 1 - within, tier ? 9 : 0.9);
+  if (!metal.checked) blood.vis_form(formAt, FLOATS, asksAt, 56);
 
   // A build-up closes in.
   const far = dist * (shape === TUNNEL ? 1 : rule.far) * (1.08 - s[POWER] * 0.16) * (1 - punch) * (1 - build * 0.35) * (1 + next * 0.12 + snap * snapZoom) * Math.max(1, H / W * 1.1);
@@ -692,7 +705,7 @@ export function step(dt, ear) {
   cam = camera(eye, roll + glide[2] + snap * snapRoll + whip * 0.03 * jolt, 1.7);
 
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(blood.memory.buffer, formAt, FLOATS));
+  if (!metal.checked) gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(blood.memory.buffer, formAt, FLOATS));
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
   gl.bindFramebuffer(gl.FRAMEBUFFER, smooth);
@@ -705,15 +718,34 @@ export function step(dt, ear) {
   gl.uniform3fv(solid.u('eye'), eye);
   // In the tunnel one pitch range is a whole slice of the screen, so it must not flash.
   gl.uniform1fv(solid.u('hits'), struck.map(h => h * duck * (1 + s[BREAK] * 0.4) * (shape === TUNNEL ? 0.45 : 1)));
-  gl.uniform4f(solid.u('voice'), (s[SHIFT] - Math.max(heavy * heavy, chop * 0.5) * (0.3 + rule.loud * 0.15)) * bend - (bump * 0.3 - band.windup[0] * 0.12) * jolt, (twist + held * 1.3 * way) * bend + whip * 0.35 * jolt, sing * 0.6 + held * 0.8, Math.max(0, s[STRAIN] - 0.55) * 2 * sing * bend);
+  const bends = [(s[SHIFT] - Math.max(heavy * heavy, chop * 0.5) * (0.3 + rule.loud * 0.15)) * bend - (bump * 0.3 - band.windup[0] * 0.12) * jolt, (twist + held * 1.3 * way) * bend + whip * 0.35 * jolt, sing * 0.6 + held * 0.8, Math.max(0, s[STRAIN] - 0.55) * 2 * sing * bend];
+  gl.uniform4fv(solid.u('voice'), bends);
   gl.uniform1f(solid.u('fill'), fill);
   gl.uniform1i(solid.u('inside'), shape === TUNNEL ? 1 : 0);
-  gl.drawArrays(gl.TRIANGLES, 0, VERTS);
+  if (!metal.checked) gl.drawArrays(gl.TRIANGLES, 0, VERTS);
   gl.disable(gl.DEPTH_TEST);
   gl.disableVertexAttribArray(0);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, smooth);
   gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, formTo);
-  gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  if (!metal.checked) gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  else {
+    if (s[KICK] || s[SNARE] || s[WEIGHT] > 0.6) strike(now, Math.max(s[WEIGHT] * 2.2, s[DROP]) * (still ? 0.5 : mild ? 0.6 : 1));
+    if (s[DROP]) strike(now, 1, 0);
+    const wide = Math.ceil(W * SCALE), tall = Math.ceil(H * SCALE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, metalTo);
+    gl.viewport(0, 0, wide, tall);
+    gl.useProgram(pour.p);
+    gl.uniform2f(pour.u('res'), wide, tall);
+    gl.uniformMatrix4fv(pour.u('cam'), false, cam);
+    gl.uniform3fv(pour.u('eye'), eye);
+    gl.uniform3fv(pour.u('splash'), splashing(now));
+    gl.uniform4fv(pour.u('voice'), bends);
+    gl.uniform1fv(pour.u('hits'), struck.map(h => h * duck));
+    for (const [n, v] of [['flow', flow], ['fill', fill], ['apart', melted], ['bass', s[BASS]], ['turn', turn]]) gl.uniform1f(pour.u(n), v);
+    gl.uniform1i(pour.u('body'), shape);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.viewport(0, 0, W, H);
+  }
 
   if (word.on) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, wordTo);
@@ -737,7 +769,7 @@ export function step(dt, ear) {
   side ^= 1;
   gl.bindFramebuffer(gl.FRAMEBUFFER, pageTo[side]);
   gl.useProgram(page.p);
-  bind(0, formTex, page, 'form');
+  bind(0, metal.checked ? metalTex : formTex, page, 'form');
   bind(1, pages[side ^ 1], page, 'before');
   bind(2, wordTex, page, 'words');
   // 2: the chorus.

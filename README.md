@@ -62,6 +62,7 @@ The model only knows Japanese. If no lyrics are found, only the Japanese words i
 | `vis_tests.blood`, `form_tests.blood` | Tests, run by every build |
 | `web/form.js` | Scenes, layouts, colours and glitches |
 | `web/sound.js`, `web/tube.js` | Where the sound comes from, YouTube |
+| `web/metal.js` | The liquid chrome: a metal body for every scene, its colours, and the drum splashes. Untick "Chrome" for the older strips |
 | `web/mild.js` | Scores how hard a whole song file drives before it plays: that sets how high its looks can go, and the mildest songs get a quiet look of their own |
 | `web/look.js`, `web/listen.js`, `web/lines.js`, `web/words.js` | Lyrics: finding them online, reading the song, matching, showing |
 | `bench.md` | Measurements |

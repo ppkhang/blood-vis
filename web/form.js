@@ -239,11 +239,13 @@ const page = program(FULLSCREEN, `
     o = vec4(c, 1);
   }`);
 const show = program(FULLSCREEN, `
-  in vec2 uv; out vec4 o; uniform sampler2D page, type; uniform float split; uniform vec2 res;
+  in vec2 uv; out vec4 o; uniform sampler2D page, type, words; uniform float split, wordOn; uniform vec2 res;
   void main() {
     vec2 d = vec2(split, 0);
     vec3 c = vec3(texture(page, uv + d).r, texture(page, uv).g, texture(page, uv - d).b);
     float t = texture(type, vec2(uv.x, 1. - uv.y)).a;
+    // It makes room for the lyrics.
+    if (wordOn > .5 && t > 0.) for (int i = 0; i < 9; i++) if (textureLod(words, uv + (vec2(i % 3, i / 3) - 1.) * vec2(.008, .014), 0.).a > .5) t = 0.;
     // Lettering turns black or white, whichever can be read on what is behind it.
     c = mix(c, vec3(dot(c, vec3(.3, .6, .1)) > .45 ? 0. : 1.), t);
     o = vec4(c, 1);
@@ -369,13 +371,13 @@ function arrange(word, dt, still) {
   const a = W / H, { name } = stage, age = now - stage.at, [page] = boxes, open = [0, 0, a * 0.62, 0.62, 0, 0, 1], near = (v, to, rate) => v + (to - v) * (1 - Math.exp(-dt * rate));
   const [x, y] = shape === TUNNEL ? [0, 0] : [0, 1].map(d => aside[d] + lunge[d] * (still ? 0.2 : 1)), away = word.on && Math.abs(word.at[0]) > 0.05 ? -Math.sign(word.at[0]) : way, win = (at, look, kind = page.kind, shift = 0) => ({ at, look, kind, shift }), part = Math.min(1, pressed);
   if (age === 0) {
-    stage.spot = name === 'look' && said?.key && word.on ? [...word.at] : null;
+    stage.spot = name === 'look' && said?.key && word.on && word.key ? [...word.key] : null;
     if (name === 'closer') { spotAt = detail(); lens = onPage(spotAt); }
   }
   // Looking at a word: it is all there is. Waiting: a lid from above and below that leaves a slit, and for the last moment nothing but the words.
   const left = stage.due - now, lid = left < 0.1 ? 0 : 0.03 + 0.47 * Math.max(0, Math.min(1, (left - 0.45) / Math.max(0.5, stage.long - 0.45)));
   const to = name === 'wait' ? [0, y, a * 0.62, lid, 0, y, 1] : name === 'squeeze' ? [x, 0, Math.max(0.3, a / 2 * (1 - part * 0.66)), 0.62, x, 0, 1]
-    : name === 'look' ? stage.spot ? [...stage.spot, 0, 0, ...stage.spot, 1] : [x, y, 0.36, 0.34, x, y, 1] : name === 'alone' ? [away * a * 0.3, !word.on ? gate[1] : word.at[1] > 0 ? -0.27 : 0.27, a / 6, 1 / 6, 0, 0, 3] : open;
+    : name === 'look' ? stage.spot ? [...stage.spot, 0, 0, ...stage.spot, 1] : [x, y, 0.36, 0.34, x, y, 1] : name === 'alone' ? [word.around ? 0 : away * a * 0.3, !word.on ? gate[1] : word.around ? 0 : word.at[1] > 0 ? -0.27 : 0.27, a / 6, 1 / 6, 0, 0, 3] : open;
   // It opens in three frames when there was something to wait for, and softly when an act is only over.
   const rate = name === 'give' || name === 'fooled' ? 45 : name === 'wait' ? 14 : name === 'squeeze' ? 8 : to === open ? 5 : name === 'alone' && age > 0.3 ? 3 : 28;
   if (gate[2] > a * 0.62) gate = open;
@@ -770,7 +772,7 @@ export function step(dt, ear) {
   if (mild && cutAt !== cutWas) { glide = glide.map((g, i) => g + was[i] - [yaw, high, roll][i]); snap = 0; }
   glide = glide.map(g => mild ? g * Math.exp(-dt * 1.4) : 0);
   pluck = Math.max(pluck * Math.exp(-dt * 3.5), s[STROKE] || s[RIFF] ? 1 : s[NOTE] ? 0.45 : 0);
-  const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, sung: s[VOICE] > 0.3, power: Math.min(1, rule.loud / 4), force: s[VOICE] > 0.3 ? s[STRAIN] : 0.6 }, W / H, still);
+  const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, sung: s[VOICE] > 0.3, power: Math.min(1, rule.loud / 4), force: s[VOICE] > 0.3 ? s[STRAIN] : 0.6, hush: stage.name === 'wait' }, W / H, still);
   // The form makes room for the words and goes the way they come in. The big word of a line lands on it.
   const keys = said?.key ? said.times.filter((x, i) => said.key[i] && x <= songClock()).length : 0, lands = keys && !keyed, { move: enters = 0, dir = 1 } = said?.part ?? {};
   keyed = keys;
@@ -900,6 +902,8 @@ export function step(dt, ear) {
   gl.useProgram(show.p);
   bind(0, pages[side], show, 'page');
   bind(1, typeTex, show, 'type');
+  bind(2, wordTex, show, 'words');
+  gl.uniform1f(show.u('wordOn'), word.on ? 1 : 0);
   if (now - letterAt > 0.07 || letterAt < 0) { letterAt = now; lettering(s); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, type); }
   gl.uniform1f(show.u('split'), !still && now < splitTill ? 0.012 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);

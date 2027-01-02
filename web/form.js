@@ -291,7 +291,7 @@ function camera(eye, roll, zoom) {
 
 let blood, state, spec, fine, side2, formAt, asksAt, buffer, typeBuffer, sheetTex, sheetAt = -1, phrases = [], songClock = songTime;
 let now = 0, cutAt = -9, inksAt = -9, dropAt = -9, tier = 0, inks = INKS[0][0], boxes = [], letterAt = -1;
-let burst = 0, turnTo = 0, splitTill = -9, kickAt = -9, seed = 0, hushed = 0, cam, eye, yaw = 0.5, high = 0.4, dist = 4, roll = 0, variant = 1, beats = 0;
+let burst = 0, blast = 0, blastAt = -9, turnTo = 0, splitTill = -9, kickAt = -9, seed = 0, hushed = 0, cam, eye, yaw = 0.5, high = 0.4, dist = 4, roll = 0, variant = 1, beats = 0;
 // The body on show, how much of each there is, and when it last changed.
 let sets = 0, setAt = -9, print = [0, 0], struckAt = -9, shove = 0, swell = 0, sway = 0;
 let bump = 0, whip = 0, thudAt = -9, slamAt = -9, sungAt = -99, drumAt = -9, sing = 0, held = 0, heavy = 0, chop = 0, twist = 0, shots = 0, tierAt = 0, snares = 0, shape = LIGHT, much = [1, 0, 0, 0, 0, 0, 0, 0], pageNo = 0, cutBeat = 0, hitAt = new Array(10).fill(-9), taps = [];
@@ -670,7 +670,7 @@ export function step(dt, ear) {
   const near = chorus && chorus.at - t < 3.2;
   choose(stage, {
     tier, mild, calm: still, first, opened, turned, press, drop: s[DROP] && !soft, gap: s[GAP] || s[HUSH], drum: s[KICK] || s[SNARE], fill: quick, key: keyHit && !said?.chorus && !!said?.big && said.out - t > 0.8, gone: !said,
-    due: near ? chorus.at - t : own && !mild && tier ? returns(own) : Infinity, back: (s[SCENE] === 2 || (s[KICK] && unkicked > 2.5 && ['wait', 'alone'].includes(stage.name))) && !near, left: s[SCENE] === 3 || verse, hit: slamAt === now || s[CRASH], enters: s[PHRASE] && rested > 6,
+    due: near ? chorus.at - t : own && !mild && tier ? returns(own, 5) : Infinity, kick: !near, back: (s[SCENE] === 2 || (s[KICK] && unkicked > 2.5 && ['wait', 'alone'].includes(stage.name))) && !near, left: s[SCENE] === 3 || verse, hit: slamAt === now || s[CRASH], enters: s[PHRASE] && rested > 6,
     holds: held > 0.35 && now - drumAt > 1, solo: lone, quiet: !mild && !said && now - movedAt > 1 && now - cutAt > 3, wounded: stage.log.some(x => x.name === 'hurt' && x.at > setAt),
     known: !!ago, again: ago && stage.log.find(x => x.tier === tier && x.at + ago > now - dt && x.at + ago <= now && !['wait', 'give', 'fooled', 'after'].includes(x.name))?.name,
   }, now);
@@ -760,7 +760,8 @@ export function step(dt, ear) {
     if (acted && stage.held && now - cutAt > 0.5) { reshape(s, true); recolour(); cut(false); }
     filled = fill = 1;
     wipeAt = -9;
-    if (acted && stage.held) { push(1.5); if (!soft && !still) burst = Math.max(burst, 0.3 + rule.burst * 0.2); }
+    // The form lands whole, blows apart, hangs there, and snaps together again. A chorus gets that with or without a wait.
+    if (acted && (stage.held || first)) { push(2); if (!soft && !still) { blast = 0.35 + rule.burst * 0.3; burst = 0; blastAt = now; } }
     if (said?.chorus && cutAt > stage.at - 0.1) chorusScene ??= scenes.at(-1);
     if (acted) peeked = false;
   }
@@ -772,7 +773,7 @@ export function step(dt, ear) {
   if (mild && cutAt !== cutWas) { glide = glide.map((g, i) => g + was[i] - [yaw, high, roll][i]); snap = 0; }
   glide = glide.map(g => mild ? g * Math.exp(-dt * 1.4) : 0);
   pluck = Math.max(pluck * Math.exp(-dt * 3.5), s[STROKE] || s[RIFF] ? 1 : s[NOTE] ? 0.45 : 0);
-  const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, sung: s[VOICE] > 0.3, power: Math.min(1, rule.loud / 4), force: s[VOICE] > 0.3 ? s[STRAIN] : 0.6, split: parts }, W / H, still);
+  const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, sung: s[VOICE] > 0.3, power: Math.min(1, rule.loud / 4), force: s[VOICE] > 0.3 ? s[STRAIN] : 0.6, split: parts, opens: now - blastAt < 0.4 }, W / H, still);
   // The form makes room for the words and goes the way they come in. The big word of a line lands on it.
   const keys = said?.key ? said.times.filter((x, i) => said.key[i] && x <= songClock()).length : 0, lands = keys && !keyed, { move: enters = 0, dir = 1 } = said?.part ?? {};
   keyed = keys;
@@ -788,6 +789,8 @@ export function step(dt, ear) {
   // Where no drums play, the strokes push the camera too.
   if (s[RIFF] && (!own || now - drumAt > 2)) push(0.5);
   burst = ease(burst, 0, now - dropAt < 0.12 ? 0 : stage.name === 'after' ? 1 : 4);
+  const flies = now - blastAt;
+  if (flies < 1.3) burst = blast * Math.max(0, 1 - Math.exp(-(flies - 0.1) * 9)) * Math.min(1, (1.3 - flies) * 4);
   const since = now - kickAt, punch = (still ? 0.3 : shape === CITY || shape === MACHINE ? 0.6 : 1) * rule.punch * (duck * 0.6 * Math.max(Math.exp(-since * 9) * shove, own ? 0 : Math.min(1, heavy * 4)) + heavy * 0.8 + chop * 0.4);
   // The last part of the beat before a page turn winds up: the camera draws back and speeds up into the cut.
   const next = rested > 8 && s[BPM] && beats - cutBeat + 1 >= rule.beats * (still ? 2 : 1) ? Math.max(0, (s[PHASE] - 0.55) / 0.45) ** 2 : 0;

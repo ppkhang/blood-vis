@@ -9,7 +9,7 @@ import { WIDE, STEP } from './parts.js';
  *  closer   leans in on the spot that plays              alone    small, on a huge empty page               off      one piece sits wrong, until it clicks
  *  A chorus that is back does what it did the first time: you know this one. */
 export const ACTS = {
-  breathe: [0, Infinity, 0], wait: [0.4, 6, 8], give: [0.7, 0.9, 0], squeeze: [1.2, 8, 4], fooled: [0.3, 1.6, 45], after: [2.5, 3.5, 0], hurt: [0.5, 4, 8],
+  breathe: [0, Infinity, 0], wait: [0.4, 6, 20], give: [0.7, 0.9, 0], squeeze: [1.2, 8, 4], fooled: [0.3, 1.6, 45], after: [2.5, 3.5, 0], hurt: [0.5, 4, 8],
   crowd: [0.5, 1.2, 25], look: [0.8, 2.5, 8], closer: [1.2, 5, 10], alone: [2, 8, 15], off: [1.5, 5, 40],
 };
 // Left out where the song is mild, and where less flashing is asked for.
@@ -25,7 +25,7 @@ export const newStage = () => ({ name: 'breathe', at: -9, freeAt: -9, last: {}, 
  */
 export function choose(stage, m, now) {
   const { name } = stage, age = now - stage.at, [least, most] = ACTS[name];
-  const may = to => !(m.mild && ROUGH.includes(to)) && !(m.calm && FAST.includes(to)) && now - (stage.last[to] ?? -99) >= ACTS[to][2] * (m.mild ? 1.5 : m.tier > 5 ? 0.6 : 1);
+  const may = to => !(m.mild && ROUGH.includes(to)) && !(m.calm && FAST.includes(to)) && now - (stage.last[to] ?? -99) >= (to === 'wait' ? m.kick || m.mild ? 30 : 20 : ACTS[to][2] * (m.mild ? 1.5 : m.tier > 5 ? 0.6 : 1));
   const go = (to, more = {}) => {
     if (name !== 'breathe') { stage.last[name] = now; stage.freeAt = now; }
     Object.assign(stage, { name: to, at: now, due: Infinity, spot: null }, more);

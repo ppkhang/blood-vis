@@ -772,7 +772,7 @@ export function step(dt, ear) {
   if (mild && cutAt !== cutWas) { glide = glide.map((g, i) => g + was[i] - [yaw, high, roll][i]); snap = 0; }
   glide = glide.map(g => mild ? g * Math.exp(-dt * 1.4) : 0);
   pluck = Math.max(pluck * Math.exp(-dt * 3.5), s[STROKE] || s[RIFF] ? 1 : s[NOTE] ? 0.45 : 0);
-  const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, sung: s[VOICE] > 0.3, power: Math.min(1, rule.loud / 4), force: s[VOICE] > 0.3 ? s[STRAIN] : 0.6, hush: stage.name === 'wait' }, W / H, still);
+  const word = words.show(phrases, songClock(), dt, { hit: s[KICK] || s[SNARE] ? Math.min(1, s[WEIGHT] * 2) : 0, held, sung: s[VOICE] > 0.3, power: Math.min(1, rule.loud / 4), force: s[VOICE] > 0.3 ? s[STRAIN] : 0.6, split: parts }, W / H, still);
   // The form makes room for the words and goes the way they come in. The big word of a line lands on it.
   const keys = said?.key ? said.times.filter((x, i) => said.key[i] && x <= songClock()).length : 0, lands = keys && !keyed, { move: enters = 0, dir = 1 } = said?.part ?? {};
   keyed = keys;

@@ -3,29 +3,33 @@
 import { WIDE, STEP } from '../parts.js';
 
 /** In seconds: how long each act lasts at least and at most, and how long until it may come again.
- *  breathe  just look                                    wait     the page closes: you want it back        give     all of it at once: there it is
+ *  breathe  just look                                    wait     it is held back: you want it             give     all of it at once: there it is
  *  squeeze  walls press on the form, it stays in sight   fooled   it opens, and nothing is there           after    the big moment hangs on
  *  hurt     a hit leaves a cut that heals slowly         crowd    too much at once, then all gone          look     everything else goes away
  *  closer   leans in on the spot that plays              alone    small, on a huge empty page               off      one piece sits wrong, until it clicks
  *  A chorus that is back does what it did the first time: you know this one. */
 export const ACTS = {
-  breathe: [0, Infinity, 0], wait: [0.4, 6, 8], give: [0.7, 0.9, 0], squeeze: [1.2, 8, 4], fooled: [0.3, 1.6, 45], after: [2.5, 3.5, 0], hurt: [0.5, 4, 8],
+  breathe: [0, Infinity, 0], wait: [0.4, 6, 20], give: [0.7, 0.9, 0], squeeze: [1.2, 8, 4], fooled: [0.3, 1.6, 45], after: [2.5, 3.5, 0], hurt: [0.5, 4, 8],
   crowd: [0.5, 1.2, 25], look: [0.8, 2.5, 8], closer: [1.2, 5, 10], alone: [2, 8, 15], off: [1.5, 5, 40],
 };
+/** Ways to hold back, for a chorus that is coming, for drums that come back, and for mild songs. The one used longest ago goes first, so none wears out.
+ *  iris   a circle closes on the form     drain  the page runs out to one side     far    the whole page backs away     near   it comes closer and closer
+ *  lid    shut from above and below       doors  shut from both sides              count  three panels go out one by one */
+const WAYS = { chorus: ['iris', 'drain', 'far', 'near', 'lid'], kick: ['count', 'near', 'doors', 'iris'], mild: ['far', 'iris', 'near'] };
 // Left out where the song is mild, and where less flashing is asked for.
 const ROUGH = ['squeeze', 'fooled', 'hurt', 'crowd'], FAST = ['fooled', 'hurt', 'crowd'];
 
 /** `log`: every act so far, so that a passage that comes back gets its acts back. */
-export const newStage = () => ({ name: 'breathe', at: -9, freeAt: -9, last: {}, log: [], due: Infinity });
+export const newStage = () => ({ name: 'breathe', at: -9, freeAt: -9, last: {}, log: [], ways: [], due: Infinity });
 
 /**
- * The act for this frame. `m` holds plain facts. Seconds: `due` until what the music is building to, Infinity if nobody knows. Happening right now: `first` a chorus starts, `back` the kick
+ * The act for this frame. `m` holds plain facts. Seconds: `due` until what the music is building to, Infinity if nobody knows, `kick` if that is the drums and not a chorus. Happening right now: `first` a chorus starts, `back` the kick
  * returns, `drop`, `gap` the music stopped, `left` the kick went away, `hit` a big one after a rest, `drum` any, `fill` a fast one, `key` the word that matters lands, `enters` the singer after a long rest. Going on: `press` 0 to 1,
  * `holds` one long note, `solo` one instrument alone, `quiet` nothing moves, `wounded` this form has a cut already. `again`: the act this passage had here before, `known`: the passage was heard before.
  */
 export function choose(stage, m, now) {
   const { name } = stage, age = now - stage.at, [least, most] = ACTS[name];
-  const may = to => !(m.mild && ROUGH.includes(to)) && !(m.calm && FAST.includes(to)) && now - (stage.last[to] ?? -99) >= ACTS[to][2] * (m.mild ? 1.5 : m.tier > 5 ? 0.6 : 1);
+  const may = to => !(m.mild && ROUGH.includes(to)) && !(m.calm && FAST.includes(to)) && now - (stage.last[to] ?? -99) >= (to === 'wait' ? m.kick || m.mild ? 30 : 20 : ACTS[to][2] * (m.mild ? 1.5 : m.tier > 5 ? 0.6 : 1));
   const go = (to, more = {}) => {
     if (name !== 'breathe') { stage.last[name] = now; stage.freeAt = now; }
     Object.assign(stage, { name: to, at: now, due: Infinity, spot: null }, more);
@@ -45,7 +49,11 @@ export function choose(stage, m, now) {
     return age > most || now > stage.due + 0.3 ? go('breathe') : stage;
   }
   // These may cut in on anything that is not holding back.
-  if (m.due > 1 && m.due < 3.2 && m.tier && name !== 'alone' && may('wait')) return go('wait', { due: now + m.due, long: m.due });
+  if (m.due > 1 && m.due < 3.2 && m.tier && name !== 'alone' && may('wait')) {
+    const way = WAYS[m.mild ? 'mild' : m.kick ? 'kick' : 'chorus'].reduce((a, b) => stage.ways.lastIndexOf(b) < stage.ways.lastIndexOf(a) ? b : a);
+    stage.ways.push(way);
+    return go('wait', { due: now + m.due, long: m.due, way });
+  }
   if (name === 'squeeze' && m.press < 0.2 && age > least) return go('breathe');
   if (name !== 'squeeze' && m.press > 0.35 && m.tier && may('squeeze') && (name === 'breathe' || age > least)) return go('squeeze');
   if (m.again && m.again !== name && !holding && (name === 'breathe' || age > least)) return go(m.again);

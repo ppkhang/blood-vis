@@ -1,0 +1,31 @@
+namespace shapes
+
+fn reach(b: u64, burst: f32) -> f32 {
+    let c: Vec<f32> = Vec.filled(ASKS, 0.3f32)
+    for k: u64 in 0..4 {
+        c[k] = 0.0f32
+        c[52 + k] = 0.0f32
+    }
+    for k in 0..BODIES { c[ASKS - BODIES + k] = 0.0f32 }
+    c[ASKS - BODIES + b] = 1.0f32
+    c[5] = burst
+    let out: Vec<f32> = Vec.filled(form.FLOATS, 0.0f32)
+    build(mut out, c)
+    let far: f32 = 0.0f32
+    for i in 0..form.FLOATS / 4 {
+        let r: f32 = out[i * 4] * out[i * 4] + out[i * 4 + 1] * out[i * 4 + 1] + out[i * 4 + 2] * out[i * 4 + 2]
+        assert r >= 0.0f32
+        far = std.f32.max(far, r)
+    }
+    assert out[form.FLOATS - 1] >= 55.0f32
+    std.f32.sqrt(far)
+}
+
+test "every body has a sensible size, and a burst makes it bigger" {
+    for b in 0..BODIES {
+        let still: f32 = reach(b, 0.0f32)
+        // The cathedral runs far into the page.
+        assert still > 0.9f32 && still < (if b == 25 { 6.0f32 } else { 2.4f32 })
+        assert reach(b, 1.0f32) > still
+    }
+}

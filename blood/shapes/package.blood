@@ -1,0 +1,6 @@
+Package {
+    name: "shapes"
+    version: "0.1.0"
+    entry: "shapes.shapes"
+    ffi: Ffi { symbols: ["vis_*"] }
+}

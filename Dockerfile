@@ -1,4 +1,4 @@
-# Blood toolchain only. build.ps1 mounts blood/ at /work and web/ at /web.
+# Blood toolchain only. The project folder is mounted at /work by build.ps1.
 FROM ubuntu:24.04
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl clang lld \

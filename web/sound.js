@@ -1,6 +1,7 @@
 // Where the sound comes from. Everything ends up in one analyser that form.js reads.
 import { tags, keep, swap } from './lyrics/lines.js';
-import { driveOf } from './mild.js';
+import { driveOf, traits } from './mild.js';
+import { kindsOf } from './shapes.js';
 import { lookUp } from './lyrics/look.js';
 import { takeApart } from './parts.js';
 import { videoIn, search, player } from './tube.js';
@@ -68,13 +69,15 @@ function use(node, heard) {
 let fileNode, url, song = null, sound = null;
 /** How hard the song playing drives, 0 to 1, and whether it is so mild that it gets the quiet look. Only known for files, which can be judged as a whole before they play. Anything else counts as 1. */
 export let drive = 1, mild = false;
+/** What kind of song the file is (shapes.js), or null: then form.js goes by what it hears. */
+export let kinds = null;
 /** The drums and the singer of the file that plays, each heard alone beforehand, or null: then form.js goes by the whole mix. */
 export let parts = null;
 export const setParts = p => { parts = p; };
 /** The sounds the singer of this file holds, once it was split. None if that cannot be done or was stopped. */
 let holds = Promise.resolve([]);
 let splitting;
-export const setDrive = d => { drive = d; mild = d < 0.3; };
+export const setDrive = (d, k = null) => { drive = d; mild = d < 0.3; kinds = k; };
 /** The whole file as one channel at 16 kHz, which is what the lyrics model wants. Read once and kept while it plays. */
 function samples(file) {
   if (sound?.file !== file) sound = { file, x: (async () => {
@@ -104,7 +107,8 @@ async function playFile(file) {
   // A file that cannot be judged gets the usual look, and the player says what is wrong with it.
   const x = await samples(file).catch(() => null);
   if (song !== file) return;
-  setDrive(x ? driveOf(x) : 1);
+  const all = x && traits(x);
+  setDrive(x ? driveOf(x, all) : 1, x && kindsOf(x, all));
   const end = splitting = new AbortController(), note = $('note');
   // Long files are not even decoded for this: an hour would take gigabytes.
   const much = audio.duration > 600;
@@ -210,6 +214,8 @@ let ready;
 let worker, onPlan, say = () => {}, shown = [], latest = [];
 /** Where the song is right now, in seconds, or null when that is not known. */
 export const songTime = () => song ? $('audio').currentTime : tube ? tube.clock() : null;
+/** What the file or video that plays is called. */
+export const songName = () => song?.name ?? tube?.name ?? '';
 /** Turns lyrics on or off. `take` gets the words to show, `tell` gets news about it. */
 export function lyrics(on, take, tell) {
   onPlan = on ? take : null;

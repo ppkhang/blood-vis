@@ -60,6 +60,26 @@ export function titles(name, { title = '', artist = '' } = {}) {
   return out.filter(t => { const k = plain(t); return k.length > 1 && !seen.has(k) && seen.add(k); }).slice(0, 5);
 }
 
+/** The song's own name out of a file or video name, without who sings it. */
+export const called = name => { const all = titles(name); return all.find(t => all[0].startsWith(t + ' ')) ?? all[0] ?? ''; };
+/** Which part of the song second `t` is in. Only what the lyrics prove: a verse and a bridge look the same from here, so both are a PART. */
+export function where(phrases, t) {
+  const lines = phrases.filter(p => !p.nth), next = phrases.find(p => p.at > t), seen = { CHORUS: 0, PART: 0 };
+  if (!lines.length) return '';
+  if (t < lines[0].at) return 'INTRO';
+  const last = phrases.findLast(p => p.at <= t);
+  if (!next && t > last.out) return 'OUTRO';
+  if (t > last.out && next.at - last.out > 6) return 'BREAK';
+  let was, kind;
+  for (const p of lines) {
+    if (p.at > t) break;
+    kind = p.chorus ? 'CHORUS' : 'PART';
+    if (!was || was.chorus !== p.chorus || was.part?.seed !== p.part?.seed || p.at - was.at > 12) seen[kind]++;
+    was = p;
+  }
+  return `${kind} ${seen[kind]}`;
+}
+
 /** Whether a site's song goes by the name looked for. Searching for the artist also brings their other songs. */
 export const sameSong = (song, names) => { const k = plain(song ?? ''); return !!k && plain(names[0] ?? '').startsWith(k) && names.some(n => plain(n) === k); };
 

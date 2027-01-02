@@ -69,6 +69,6 @@ The speech model only knows Japanese. If no lyrics are found, only the Japanese 
 | [`web/picture/`](web/picture/CONTEXT.md) | Scenes, colours, glitches and overlays |
 | `docs/measurements/` | Measurements, by topic |
 
-Each folder's `CONTEXT.md` says what every file does. `build.ps1` checks, tests and builds `web/vis.wasm`, with the tools in the `Dockerfile`.
+Each folder's `CONTEXT.md` says what every file does. `build.ps1` checks, tests and builds `web/vis.wasm` and `web/shapes.wasm`, with the tools in the `Dockerfile`.
 
 Blood is pre-alpha and changes without backward compatibility, so its version is pinned in the `Dockerfile`.

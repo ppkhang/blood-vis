@@ -66,7 +66,7 @@ export let version = 0;
 export const data = new Float32Array(COUNT * 8);
 export const log = [];
 /** What is on screen, newest last: { p: the phrase, look: from place() or lay(), slot: its row in the sheet, end: when it goes }. Of a group also `g` from grouped(), `of`: the part each character is in, and `till`: when each part has to make room. */
-let cards = [], nudge = 0;
+let cards = [], nudge = 0, hitAt = -9;
 export function reset() { cards = []; }
 
 /**
@@ -125,7 +125,7 @@ export function pieces(x, face = FONT) {
 const stairs = (text, lead) => [...text].length < 3 || [...text].length > 8 ? 0 : DOWN.test(text) ? 1 : lead || UP.test(text) ? -1 : 0;
 const hash = text => [...text].reduce((a, x) => a * 31 + x.codePointAt(0) >>> 0, 7);
 /** Where a phrase stands, and in what shape. The same words in the same part always get the same place, so a chorus looks like itself. The pieces of one line cross the page in reading order, so the eye knows where to go next. `pair`: 'down' or 'across' when lines come so fast that two are up at once, and `by` is the look of the one that is there already. The chorus is always big. */
-function place({ text, chorus, big, fold = 0, run = [text], nth = 0, lead = false, key = null, across = false, part = null }, aspect, power, pair, by, slot) {
+function place({ text, chorus, big, fold = 0, run = [text], nth = 0, lead = false, key = null, across = false, part = null, solid = false }, aspect, power, pair, by, slot) {
   const c = [...text], more = c.map((_, i) => big?.[i] ? BIG : 1), cap = big ? 1 / BIG : 1, loud = chorus ? 1.08 : 0.65 + 0.35 * power, narrow = /[\p{Script=Latin}0-9]/u.test(text);
   let seed = hash(text);
   const rnd = () => (seed = seed * 1664525 + 1013904223 >>> 0) / 2 ** 32, span = (a, b) => a + rnd() * (b - a);
@@ -159,7 +159,7 @@ function place({ text, chorus, big, fold = 0, run = [text], nth = 0, lead = fals
     if (shape === 'rows' || shape === 'columns' || shape === 'split') { if (turn === m) turn = fold; rows = [left(turn), all - left(turn)]; }
     // Some lines are only outlines, or stand in boxes. Of two rows it is the second.
     const two = turn < m, look = part && !tile && ['mid', 'uneven', 'rows', 'columns', 'split', 'tall', 'fill'].includes(shape) ? style % 4 : 3;
-    if (look === 0) hollow = c.map((_, i) => fill ? key[i] : !two || i >= turn);
+    if (look === 0 && !solid) hollow = c.map((_, i) => fill ? key[i] : !two || i >= turn);
     if (look === 1 && two && !narrow) tile = c.map((_, i) => i >= turn);
     // Some parts slant, some phrases climb or sink a little, and letters of uneven size each stand in their own way.
     if (part && face === FONT && !tile && (part.seed >>> 11) % 3 === 0 && ['mid', 'rows', 'split', 'fill', 'stack'].includes(shape)) slant = 0.22;
@@ -247,7 +247,7 @@ function place({ text, chorus, big, fold = 0, run = [text], nth = 0, lead = fals
       // Thrown at the page until each one is clear of the others and of the line that is still up, and far from the last. If they do not fit, all get smaller.
       const free = (x, y, w, h, land) => !(by && (by.tall ? x + w / 2 > by.left - 0.04 && x - w / 2 < by.right + 0.04 : y * by.row + h / 2 > 0.02)) && land.every((o, k) => (Math.abs(x - o.x) > (w + o.w) / 2 || Math.abs(y - o.y) > (h + o.h) / 2) && (k < land.length - 1 || Math.hypot(x - o.x, (y - o.y) * 1.6) > (by ? 0.25 : 0.45)));
       let land = [];
-      for (size = 0.36 * cap * loud; land.length < many && size > 0.03; size *= 0.9) {
+      for (size = (solid ? 0.7 : 0.36) * cap * loud; land.length < many && size > 0.03; size *= 0.9) {
         land = [];
         for (const b of boxes) for (let go = 0; go < 60; go++) {
           const w = b.w * size, h = b.h * size, x = span(-0.5, 0.5) * (0.92 * aspect - w), y = span(-0.5, 0.5) * (0.9 - h);
@@ -359,6 +359,11 @@ function turns(p) {
   const m = p.text.match(/^(.{2,}?)\1+$/u), c = [...p.text], n = m ? [...m[1]].length : c.length, many = c.length / n;
   return Array.from({ length: many }, (_, k) => ({ ...p, text: c.slice(k * n, k * n + n).join(''), at: p.times[k * n], times: p.times.slice(k * n, k * n + n), out: k < many - 1 ? p.times[(k + 1) * n] - 0.03 : p.out, key: p.key?.slice(k * n, k * n + n), big: p.big?.slice(k * n, k * n + n) }));
 }
+/** Fills in what a group is as one text. */
+function joined(g) {
+  const { parts } = g;
+  return Object.assign(g, { of: parts.flatMap((q, k) => [...q.text].map(() => k)), whole: { ...parts[0], text: parts.map(q => q.text).join(''), times: parts.flatMap(q => q.times), out: parts.at(-1).out, key: parts.some(q => q.key || q.big) ? parts.flatMap(q => q.key ?? q.big ?? [...q.text].map(() => false)) : null } });
+}
 /** The phrases of a song in groups that share the page, as [{ parts, list, giant, sound, quiet }]. `lone`: the phrases that are sung alone and softly. Those are small, in one place, and nothing else happens to them. */
 function grouped(phrases, lone) {
   // Said three times or more in a row it is a list. Sounds have their own ways.
@@ -369,25 +374,28 @@ function grouped(phrases, lone) {
     if (!sounds(word).all && !lone.has(all[i].p)) while (k < all.length && all[k].turns[0].text === word && (k === i || all[k].p.at - all[k - 1].p.at < 2.5)) same.push(...all[k++].turns);
     if (same.length > 2 && [...word].length < 9) { same.forEach((p, n) => items.push({ p, list: same, n })); i = k; } else items.push({ p: all[i++].p });
   }
+  // A chorus opens with a word that fills the page, and for a while before that no other one may.
+  const opens = all.filter(({ p }, i) => p.chorus && i && !all[i - 1].p.chorus).map(x => x.p), SOON = 8;
   const out = [], long = g => g.parts.reduce((a, p) => a + [...p.text].length, 0);
   for (const { p, list, n } of items) {
     const g = out.at(-1), last = g?.parts.at(-1), quiet = lone.has(p), sound = !quiet && (sounds(p.text).each.length > 1 || sounds(p.text).all), lasts = p.out - p.at, room = g && long(g) + [...p.text].length <= MOST;
     // The last one of a list gets the page, and so does a held word, or the key word of some lines.
-    const giant = !quiet && !sound && lasts > (list ? 0.35 : 0.45) && (list ? n === list.length - 1 : !!p.key && (!!p.big || hash((p.run ?? [p.text]).join('')) % (p.chorus ? 3 : 5) === 0));
+    const first = opens.includes(p) && !quiet && !sound && !list && lasts > 0.35 && (p.key ? 'key' : [...p.text].length < 7 ? 'list' : false), soon = opens.some(q => q.at > p.at && q.at - p.at < SOON);
+    const giant = !!first || !quiet && !sound && lasts > (list ? 0.35 : 0.45) && (list ? n === list.length - 1 : !soon && !!p.key && (!!p.big || hash((p.run ?? [p.text]).join('')) % (p.chorus ? 3 : 5) === 0));
     const near = last && p.part?.seed === last.part?.seed && p.at - last.out < WAIT && room && !giant && !sound && !g.giant && !g.sound && quiet === g.quiet;
     if (near && (list ? g.list === list && g.parts.length < 6 : !g.list && g.parts.length < TOGETHER && (p.line === last.line || (g.short && p.run?.length === 1 && g.parts.length < 2 + (p.at - last.at < FAST) && p.at - last.at < 2.5)))) g.parts.push(p);
-    else out.push({ parts: [p], list: list && !giant ? list : null, giant: giant && (list ? 'list' : 'key'), sound, short: p.run?.length === 1, quiet });
+    else out.push({ parts: [p], list: list && !giant ? list : null, giant: giant && (first || (list ? 'list' : 'key')), opens: !!first || (sound && opens.includes(p)), sound, short: p.run?.length === 1, quiet });
   }
   // Five pieces are three and two, not four and one.
   for (let i = 1; i < out.length; i++) { const [a, b] = [out[i - 1], out[i]]; if (!a.list && !b.giant && !b.sound && a.quiet === b.quiet && b.parts.length === 1 && a.parts.length === TOGETHER && a.parts.at(-1).line === b.parts[0].line) b.parts.unshift(a.parts.pop()); }
   const words = [], seen = {};
   let before;
   for (const g of out) {
-    const { parts } = g, [p] = parts;
+    const { parts } = g;
     // Every word that is counted up has its own direction, and another one the next time it is counted.
-    if (g.list && g.list !== before) { const w = parts[0].text; if (!words.includes(w)) words.push(w); seen[w] = (seen[w] ?? -1) + 1; g.list.way = (words.indexOf(w) + seen[w]) % 3; }
+    if (g.list && g.list !== before) { const w = parts[0].text; if (!words.includes(w)) words.push(w); seen[w] = (seen[w] ?? -1) + 1; g.list.way = [0, 3, 1, 2][(words.indexOf(w) + seen[w]) % 4]; }
     before = g.list ?? before;
-    Object.assign(g, { of: parts.flatMap((q, k) => [...q.text].map(() => k)), whole: { ...p, text: parts.map(q => q.text).join(''), times: parts.flatMap(q => q.times), out: parts.at(-1).out, key: parts.some(q => q.key || q.big) ? parts.flatMap(q => q.key ?? q.big ?? [...q.text].map(() => false)) : null } });
+    joined(g);
     // The same line right after itself is an echo, and does not get the page again.
     if (out[out.indexOf(g) - 1]?.whole.text === g.whole.text && !g.list) g.giant = false;
   }
@@ -417,6 +425,23 @@ const WAYS = {
     const n = long.length, rows = Math.ceil(n / 2), edge = 0.46 * aspect;
     return aspect < 1.2 ? null : long.map((l, k) => { const u = Math.min(cap, 0.31 * aspect / l, (rows > 1 ? 0.4 : 0.6) / high[k]), left = k % 2 === 0 === side > 0; return { u, x: left ? -edge : edge - l * u, y: n < 3 ? (k ? -0.1 : 0.1) * (n - 1) : n === 3 ? 0.24 - k * 0.24 : k < 2 ? 0.23 : -0.23 }; });
   },
+  // A block at one side, every row as wide as the others, so short pieces get big. The form goes to the other side.
+  poster({ long, high, aspect, side }) {
+    if (aspect < 1.2 || long.length < 2) return null;
+    const tall = long.map((l, k) => high[k] / l * 1.06), W = Math.min(0.5 * aspect, 0.88 / tall.reduce((a, v) => a + v, 0), 0.4 / Math.max(...tall)), x = side > 0 ? -0.46 * aspect : 0.46 * aspect - W;
+    let y = tall.reduce((a, v) => a + v, 0) * W / 2;
+    return long.map((l, k) => { y -= tall[k] * W; return { u: W / l, x, y: y + tall[k] * W / 2 }; });
+  },
+  // Bent around the form: the first half of the line over it, the second half under it.
+  arc({ long, high, aspect, cap, side }) {
+    if (aspect < 1.2) return null;
+    const n = long.length, half = Math.ceil(n / 2), rows = n > 1 ? [[0, half], [half, n]] : [[0, 1]];
+    return rows.flatMap(([a, b], r) => {
+      const sum = long.slice(a, b).reduce((x, v) => x + v, 0) + (b - a - 1) * 0.7, u = Math.min(cap, 1.5 / sum, 0.22 / Math.max(...high.slice(a, b))), up = n > 1 ? (r ? -1 : 1) : side;
+      let x = -sum * u / 2;
+      return long.slice(a, b).map((l, k) => { const at = x; x += (l + 0.7) * u; return { u, x: at, y: up * (0.47 - u * Math.max(...high.slice(a, b)) / 2), bend: up }; });
+    });
+  },
   // Sung alone and softly: one small line under the form, always the same size and in the same place. What does not fit goes under it.
   low({ long, aspect }) {
     for (let u = aspect > 1 ? 0.08 : 0.065; ; u *= 0.9) {
@@ -426,8 +451,12 @@ const WAYS = {
       return rows.flatMap((r, n) => r.map((_, i) => ({ u, x: -wide(r) / 2 + (i ? wide(r.slice(0, i)) + 0.6 * u : 0), y: -0.36 - n * u * 1.15 })));
     }
   },
-  // The same step for each time it is said: from the left, from the right, or down the page.
-  count({ long, aspect, cap, way }) {
+  // The same step for each time it is said: from the left, from the right, down the page, or each in a column of its own, read from the right.
+  count({ long, deep, aspect, cap, way, can }) {
+    if (way === 3 && can && aspect > 1) {
+      const n = deep.length, u = Math.min(cap, 0.13, 0.88 / Math.max(...deep), 0.92 * aspect / (n * 1.35)), step = Math.min(u * 1.8, n > 1 ? (0.92 * aspect - u) / (n - 1) : 0);
+      return deep.map((_, k) => ({ u, tall: true, x: 0.46 * aspect - u / 2 - k * step, y: 0.44 }));
+    }
     const n = long.length, l = long[0], W = 0.92 * aspect, u = Math.min(cap, W / (n * (l + 0.35)), way === 2 || aspect < 1 ? 0.9 / n / 1.1 : 1), step = n > 1 ? (W - l * u) / (n - 1) : 0;
     return long.map((_, k) => ({ u, x: (way === 1 ? W / 2 - l * u : -W / 2) + k * Math.min(step, aspect > 1 && way < 2 ? l * u * 1.6 : step) * (way === 1 ? -1 : 1), y: way === 2 || aspect < 1 ? 0.45 - u / 2 - k * (0.9 - u) / Math.max(1, n - 1) : 0.3 }));
   },
@@ -448,13 +477,13 @@ function lay({ parts, whole, of, list, quiet }, aspect, { seed, round, taken, sl
     const m = sizes(strong), sum = f => parts.map((_, k) => c.reduce((a, _, i) => of[i] === k ? a + f(i) : a, 0)), high = parts.map((_, k) => Math.max(...m.filter((_, i) => of[i] === k)));
     const put = WAYS[name]({ long: sum(i => width[i] * m[i]), deep: sum(i => m[i]), high, aspect, side, way: list?.way, can: parts.every(p => down(p.text)), cap: list ? 0.2 : chorus || whole.lead ? 0.34 : 0.26 });
     if (!put) return null;
-    const run = parts.map(() => 0), tall = !!put[0].tall, at = c.map((_, i) => { const q = put[of[i]], s = m[i] * q.u, along = tall ? s : s * width[i], mid = run[of[i]] + along / 2; run[of[i]] += along; return tall ? [q.x, q.y - mid] : [q.x + mid, q.y - (high[of[i]] - m[i]) * q.u * 0.4]; });
-    const size = Math.max(...put.map(q => q.u)), look = { tall, at, size, more: c.map((_, i) => m[i] * put[of[i]].u / size), name }, all = boxes({ ...look, at: at.map(q => q.map(v => v / size)), middle: [0, 0], wide: width }, of);
+    const run = parts.map(() => 0), tall = !!put[0].tall, at = c.map((_, i) => { const q = put[of[i]], s = m[i] * q.u, along = tall ? s : s * width[i], mid = run[of[i]] + along / 2; run[of[i]] += along; const X = q.x + mid, Y = q.y - (high[of[i]] - m[i]) * q.u * 0.4; return tall ? [q.x, q.y - mid] : q.bend ? [Math.sin(X), Y - q.bend * (1 - Math.cos(X)), -X * q.bend] : [X, Y]; });
+    const size = Math.max(...put.map(q => q.u)), look = { tall, at, size, more: c.map((_, i) => m[i] * put[of[i]].u / size), name }, all = boxes({ ...look, at: at.map(q => q.slice(0, 2).map(v => v / size)), middle: [0, 0], wide: width }, of);
     return { ...look, all, least: Math.min(...put.map((q, k) => q.u * Math.min(...m.filter((_, i) => of[i] === k)))), free: !taken.some(b => touch(b, all[0])) };
   }).filter(Boolean);
   const mirror = part?.dir ?? 1, turned = (names, by) => names.map((_, k) => names[(k + by) % names.length]);
-  // Parts have two ways in turn and change sides with every line. A chorus has one way for each of its lines. Right before it: top, then bottom.
-  const names = list ? ['count'] : quiet ? ['low'] : whole.lead ? ['ends', 'columns', 'sides'] : turned(['ends', 'columns', 'sides'], (seed >>> 3) + (chorus ? line >>> 5 : whole.line % 2));
+  // Parts have two ways in turn, other ones after eight lines, and change sides with every line. A chorus has one way for each of its lines. Right before it: top, then bottom.
+  const names = list ? ['count'] : quiet ? ['low'] : whole.lead ? ['ends', 'columns', 'sides'] : turned(['ends', 'poster', 'columns', 'arc', 'sides'], (seed >>> 3) + (chorus ? line >>> 5 : whole.line % 2 + Math.floor(whole.line / 8)));
   const all = quiet || list ? tries(names, 1, 1) : [mirror, -mirror].flatMap(side => [1.9, 1.35].flatMap(strong => tries(names, strong, side))), fits = all.filter(l => l.least >= 0.1);
   const look = (quiet || list ? fits[0] : fits.filter(l => l.free).sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name))[0] ?? fits[0]) ?? all.reduce((a, l) => l.least > a.least ? l : a), { tall, size, more } = look;
   // The same layout when a chorus is back, with one new thing: outlines, then boxes, on every second piece.
@@ -462,21 +491,22 @@ function lay({ parts, whole, of, list, quiet }, aspect, { seed, round, taken, sl
   ink(c, slot, { tall, tile, hollow, band: false, size, more, halo: quiet });
   const edges = [0, 1].map(d => [Math.min(...look.all.map(b => b[d * 2])), Math.max(...look.all.map(b => b[d * 2 + 1]))]), middle = edges.map(([a, b]) => (a + b) / 2);
   const shown = key?.map((k, i) => k && !tile?.[i] && !hollow?.[i]), starts = parts.map((_, k) => of.indexOf(k));
-  return { aspect, face, loose: null, tile, hollow, copies: null, band: false, slant: face === FONT && !tile && !quiet && (seed >>> 11) % 3 === 0 ? 0.22 : 0, tilt: 0, turned: null, high: null, bits: !quiet && !list && shown?.some(Boolean) ? build(c, shown, part, face, span) : [], size, middle, tall, wide: width, more, at: look.at.map(q => q.map((v, d) => (v - middle[d]) / size)), first: parts.flatMap((p, k) => firsts(p.text).map(i => i + starts[k])), board: look.name };
+  return { aspect, face, loose: null, tile, hollow, copies: null, band: false, slant: face === FONT && !tile && !quiet && look.name !== 'arc' && (seed >>> 11) % 3 === 0 ? 0.22 : 0, tilt: 0, turned: look.name === 'arc' ? look.at.map(q => q[2]) : null, leaves: (seed >>> 13) % 3, moves: (seed >>> 15) % 3, high: null, bits: !quiet && !list && look.name !== 'arc' && shown?.some(Boolean) ? build(c, shown, part, face, span) : [], size, middle, tall, wide: width, more, at: look.at.map(q => [0, 1].map(d => (q[d] - middle[d]) / size)), first: parts.flatMap((p, k) => firsts(p.text).map(i => i + starts[k])), board: look.name };
 }
 /**
  * Fills `data` for this moment. `phrases` come from lines.js, `t` is where the song is in seconds or null, `hit` how hard a drum
  * lands right now, `held` how long the singer has been on one note, both 0 to 1, `sung` whether anyone sings, `force` how hard they push, 0 to 1. `split`: what parts.js heard in
  * the whole song, if it was taken apart. Returns { on, at, key, word, chorus }, `at` being the middle of the words in page heights `key` that of the word that matters, and `around`: they stand at the edges with the middle free.
  */
-export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 1, force = 0.6, split = null }, aspect, calm) {
+export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 1, force = 0.6, split = null, opens = false }, aspect, calm) {
   const p = t === null ? undefined : phrases.findLast(p => p.at - 0.03 <= t && t < p.out);
   data.fill(0);
   lean.fill(0);
   nudge = Math.max(calm ? 0 : hit, nudge * Math.exp(-dt * 14));
+  if (t !== null && (hit > 0.3 && t - hitAt > 0.25 || t < hitAt)) hitAt = t;
   if (t === null || t < cards.at(-1)?.p.at - 0.1) cards = [];
   let top = cards.at(-1);
-  if (p?.line !== undefined) top = together(phrases, p, t, aspect, power, split);
+  if (p?.line !== undefined) top = together(phrases, p, t, aspect, power, split, opens);
   else if (p) {
     // The plan gets better while the song plays, and the same phrase may move a little. It keeps its place.
     if (top?.p.text === p.text && Math.abs(top.p.at - p.at) <= 0.6) top.p = p;
@@ -501,14 +531,22 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
   cards = cards.filter(c => t < c.end);
   for (const c of cards) draw(c, t, c === top ? held : 0, force, calm);
   const marked = top?.p.key?.flatMap((k, i) => k ? [i] : []) ?? [], spot = d => top.look.middle[d] + marked.reduce((a, i) => a + top.look.at[i][d], 0) / marked.length * top.look.size;
-  return { on: cards.length > 0, at: [0, 1].map(d => cards.reduce((a, c) => a + c.look.middle[d], 0) / (cards.length || 1)), key: marked.length ? [spot(0), spot(1)] : null, around: !!top?.g && !top.g.quiet && !!top.look.board && top.g.parts.length > 1, word: cards.at(-1)?.p.text ?? '', chorus: !!cards.at(-1)?.p.chorus };
+  return { on: cards.length > 0, at: [0, 1].map(d => cards.reduce((a, c) => a + c.look.middle[d], 0) / (cards.length || 1)), key: marked.length ? [spot(0), spot(1)] : null, around: !!top?.g && !top.g.quiet && !!top.look.board && top.look.board !== 'poster' && top.g.parts.length > 1, word: cards.at(-1)?.p.text ?? '', chorus: !!cards.at(-1)?.p.chorus };
 }
 /** The card for the group that is sung at `t`, a new one if it just began. */
-function together(phrases, p, t, aspect, power, split) {
+function together(phrases, p, t, aspect, power, split, opens) {
   const top = cards.at(-1);
   // shortcut: only a song that was taken apart has small lines, as the mix cannot tell a soft voice from a loud one. Judge it live if YouTube needs them.
   if (groups.get(phrases)?.split !== split) groups.set(phrases, { split, list: grouped(phrases, split ? lonely(phrases, split.heard) : new Set()) });
-  const { list } = groups.get(phrases), g = list.findLast(g => g.parts[0].at - 0.03 <= t) ?? list[0];
+  const { list } = groups.get(phrases);
+  let g = list.findLast(g => g.parts[0].at - 0.03 <= t) ?? list[0];
+  // The word that lands just as the picture is let go fills the page, and what its line had up is gone. shortcut: a plan that gets better in that very second undoes it. Keep the time of it if that shows.
+  const k = g.parts.indexOf(p);
+  if (opens && k >= 0 && !g.giant && !g.quiet && !g.sound && !g.list && p.key && p.out - p.at > 0.35 && t - p.at < 0.4) {
+    const some = (from, to, more) => to > from ? [joined({ ...g, ...more, parts: g.parts.slice(from, to) })] : [], now = some(k, k + 1, { giant: 'key', opens: true, clears: true });
+    list.splice(list.indexOf(g), 1, ...some(0, k), ...now, ...some(k + 1, g.parts.length));
+    [g] = now;
+  }
   // The plan may move a little while the song plays. What is up keeps its place.
   if (top?.g && top.p.text === g.whole.text && Math.abs(top.p.at - g.whole.at) <= 0.6) { top.p = g.whole; top.end = g.whole.out; return top; }
   let round = 0;
@@ -516,14 +554,14 @@ function together(phrases, p, t, aspect, power, split) {
   // Every verse shows words the same way, every chorus does, and what comes after the second chorus is something else.
   const { whole, parts } = g, kind = whole.chorus ? 1 : round > 1 ? 2 : 0, own = hash(phrases.find(q => q.line !== undefined).text + 'vcb'[kind]), slot = top ? 1 - top.slot : 0;
   // The old words leave while the new ones are written, and what came too fast to read stays longer, each part until its place is needed. Sounds leave in their own way, and small lines make way for the next one at the same spot.
-  const stays = top && !g.quiet && !top.look.loose && !top.look.copies && !top.look.band && parts[0].at - top.p.out < 0.1, fast = stays && parts[0].at - (top.g?.parts.at(-1).at ?? top.p.at) < FAST, linger = fast ? STAY : 0.2, taken = fast ? boxes(top.look, top.of ?? [...top.p.text].map(() => 0)).slice(-1) : [];
-  const alone = g.giant || g.sound, look = alone ? place({ ...whole, key: g.giant === 'list' ? [...whole.text].map(() => true) : g.giant ? whole.key : null, run: g.giant ? [whole.text] : whole.run, part: whole.part && { ...whole.part, seed: own } }, aspect, power, null, null, slot) : lay(g, aspect, { seed: own, round, taken, slot });
+  const stays = top && !g.clears && !g.quiet && !top.look.loose && !top.look.copies && !top.look.band && parts[0].at - top.p.out < 0.1, fast = stays && parts[0].at - (top.g?.parts.at(-1).at ?? top.p.at) < FAST, linger = fast ? STAY : 0.2, taken = fast ? boxes(top.look, top.of ?? [...top.p.text].map(() => 0)).slice(-1) : [];
+  const alone = g.giant || g.sound, look = alone ? place({ ...whole, key: g.giant === 'list' ? [...whole.text].map(() => true) : g.giant ? whole.key : null, solid: g.opens, run: g.giant ? [whole.text] : whole.run, part: whole.part && { ...whole.part, seed: own } }, aspect, power, null, null, slot) : lay(g, aspect, { seed: own, round, taken, slot });
   if (stays) {
     const mine = boxes(look, g.of), copied = !!look.copies, theirs = boxes(top.look, top.of ?? [...top.p.text].map(() => 0));
     top.till = theirs.map(b => Math.min(top.p.out + linger, ...(copied ? [parts[0].at] : mine.map((m, k) => touch(b, m) ? parts[k].at - 0.03 : Infinity))));
     top.end = top.p.out + linger;
   }
-  log.push({ word: whole.text, late: +(t - whole.at).toFixed(3) });
+  log.push({ word: whole.text, late: +(t - whole.at).toFixed(3), board: look.board });
   const card = { g, p: whole, of: g.of, slot, feel: [], gone: [], look, end: whole.out, began: t };
   cards = [...(stays ? [top] : []), card];
   return card;
@@ -543,12 +581,14 @@ function draw(card, t, held, force, calm) {
     if (since < 0) return;
     // One that has left stays away, also when the end moves on because the last one is held.
     // Lines go the way they came, first letter first.
-    const until = loose ? leaves(loose, p.times, loose[i], end) : Math.min(end, till?.[of ? of[i] : 0] ?? end) - (look.board && last && !calm ? 0.07 * (1 - i / last) : 0), leave = Math.min(1, (until - t) / (calm ? 0.15 : 0.06));
+    const until = loose ? leaves(loose, p.times, loose[i], end) : Math.min(end, till?.[of ? of[i] : 0] ?? end) - (look.board && last && !calm ? 0.07 * (1 - i / last) : 0), quick = Math.min(1, (until - t) / (calm ? 0.15 : 0.06)), long = Math.max(0.06, Math.min(0.24, (until - p.times[last]) * 0.4));
+    // Some parts let their letters fall, others blow them out of the page. Both are over before the next words need the place.
+    const away = look.leaves && !calm && !g?.quiet && quick > 0 ? Math.max(0, 1 - (until - t) / long) ** 2 : 0, leave = look.leaves && !calm && !g?.quiet ? Math.min(1, Math.ceil(quick)) : quick, falls = look.leaves === 1, side = i % 2 ? 1 : -1;
     if (leave <= 0 && !loose) return;
     if (loose && (gone[loose[i]] ||= leave <= 0)) return;
     // Each one is as big as it was sung, and stays so. The page needs a moment to hear how hard that is.
     if (since < 0.2 || feel[i] === undefined) feel[i] = force;
-    const shout = Math.max(0, Math.min(1, (feel[i] - 0.78) / 0.17)), soft = Math.max(0, Math.min(1, (0.52 - feel[i]) / 0.25)), s = size * grow * more[i] * (1 + shout * 0.08 - soft * 0.2);
+    const shout = Math.max(0, Math.min(1, (feel[i] - 0.78) / 0.17)), soft = Math.max(0, Math.min(1, (0.52 - feel[i]) / 0.25)), s = size * grow * more[i] * (1 + shout * 0.08 - soft * 0.2) * (falls ? 1 : 1 + away);
     // Screamed ones slam in and shake, soft ones ease in.
     const come = calm ? 0 : Math.exp(-since * 20), pop = 1 + (calm ? 0 : ((move ? 0.1 : 0.3) + shout * 0.6) * (1 - soft) * Math.exp(-since * (28 - shout * 12)) - soft * 0.45 * Math.exp(-since * 9)), shake = calm ? 0 : shout * size * 0.06 * Math.exp(-since * 7), tick = Math.floor(t * 30) + first[i] * 7;
     // A held note pulls its character out along the line, into the room of the next one, and lets go when that is sung.
@@ -557,8 +597,9 @@ function draw(card, t, held, force, calm) {
     const next = first[i + 1] === i + 1 ? p.times[i + 1] : 0, pull = Math.min(room, i === last ? (age > 0.35 ? held * 0.7 : 0) : t < next && next - when > 0.45 && !g?.quiet ? Math.max(0, Math.min(0.7, (age - 0.25) * 1.1)) : 0), w = wide[i] * s * pop * (tall ? 1 : 1 + pull) * (move === 3 ? 1 - come * 0.9 : move === 6 ? 1 + come * 0.8 : 1) * (move === 4 ? 1 + come * 1.5 : 1), h = (move === 4 ? 1 + come * 1.5 : move === 6 ? 1 - come * 0.9 : 1) * s * (high?.[i] ?? 1) * pop * (tall ? 1 + pull : 1) * leave;
     // Each part of the song has its own way in: from the side, from above or below, or opening up.
     // Or landing from close up, spreading out from the middle, standing up from flat, or tumbling in.
-    const roll = calm ? 0 : Math.exp(-since * 11), angle = tilt + (turned ? turned[i] + (calm ? 0 : Math.sin(t * 2.2 + i * 1.7) * 0.04) : 0) + (move === 7 ? roll * 1.3 * dir : 0);
-    const off = look.board && leave < 1 && !calm ? (1 - leave) * s * dir * 0.6 : 0, drift = look.board && !g.quiet && !calm ? 1 + Math.min(5, t - p.at) * 0.008 : 1, shift = s * come * dir, open = move === 5 && !loose ? 1 - come : 1, x = middle[0] * drift - (move === 1 ? shift + off : 0) + Math.sin(tick * 12.9) * shake + at[i][0] * size * grow * drift * open + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] * drift - (move === 2 ? shift + off : 0) + (move === 7 ? roll * s * 0.4 : 0) + Math.sin(tick * 78.2) * shake + at[i][1] * size * grow * drift - (tall ? pull * s / 2 : 0), half = Math.min(1, wide[i]) / 2 * 0.98, u = i + 0.5, deep = size * (p.chorus ? 0.1 : 0.045) * (high ? 0.45 : 1);
+    const roll = calm ? 0 : Math.exp(-since * 11), angle = tilt + (turned ? turned[i] + (calm || look.board ? 0 : Math.sin(t * 2.2 + i * 1.7) * 0.04) : 0) + (move === 7 ? roll * 1.3 * dir : 0) + away * side * (falls ? 0.9 : 0.4);
+    // A drum makes lines grow and hop, but not over the edge of the page.
+    const off = look.board && leave < 1 && !calm ? (1 - leave) * s * dir * 0.6 : 0, drift = look.board && !g.quiet && !calm && look.moves === 0 ? 1 + Math.min(4, t - p.at) * 0.012 : 1, slide = look.board && !g.quiet && !calm && look.moves === 1 ? (of[i] % 2 ? -1 : 1) * dir * (Math.min(4, t - p.at) - 2) * 0.014 : 0, hop = look.board && !g.quiet && !calm && look.moves === 2 ? Math.max(0, Math.sin(Math.max(0, Math.min(1, (t - hitAt - i * 0.025) / 0.18)) * Math.PI)) * s * 0.14 * ((tall ? middle[0] + at[of.indexOf(of[i])][0] * size : middle[1] + at[of.indexOf(of[i])][1] * size) > 0.1 ? -1 : 1) : 0, shift = s * come * dir, open = move === 5 && !loose ? 1 - come : 1, inside = (v, far) => look.board && come < 0.05 && !away && leave === 1 ? Math.max(-far, Math.min(far, v)) : v, x = inside(middle[0] * drift - (move === 1 ? shift + off : 0) + Math.sin(tick * 12.9) * shake + at[i][0] * size * grow * drift * open + (tall ? hop : slide) + (falls ? 0 : away * (middle[0] + at[i][0] * size) * 1.6) + (tall ? 0 : pull * wide[i] * s / 2), aspect / 2 - w / 2), y = inside(middle[1] * drift - (move === 2 ? shift + off : 0) + (move === 7 ? roll * s * 0.4 : 0) + Math.sin(tick * 78.2) * shake + at[i][1] * size * grow * drift + (tall ? slide : hop) + away * (falls ? -1.1 : (middle[1] + at[i][1] * size) * 1.6) - (tall ? pull * s / 2 : 0), 0.5 - h / 2), half = Math.min(1, wide[i]) / 2 * 0.98, u = i + 0.5, deep = size * (p.chorus ? 0.1 : 0.045) * (high ? 0.45 : 1);
     // Built from its pieces, which fly in and then make way for the whole character.
     if (!calm && since < BUILD + 0.08 && bits.some(b => b.i === i)) {
       const [cx, cy] = [middle[0] + at[i][0] * size * grow, middle[1] + at[i][1] * size * grow], W = wide[i] * s, H = s * (high?.[i] ?? 1);

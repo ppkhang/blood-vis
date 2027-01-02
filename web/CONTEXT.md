@@ -16,6 +16,7 @@
 | `split.js` | Splits a song file into drums, bass, voice and the rest, in its own thread |
 | `hear.js` | Finds the kicks, snares, hats, crashes, bass notes and strokes in the single tracks |
 | `parts.js` | Keeps what was heard in each track and hands it out by song time |
+| `shapes.js` | What each body suits, and which ones a song gets by how it sounds. Used by `sound.js` and `picture/form.js` |
 | `check.js` | All checks, on made-up songs |
 
 Lyrics: [lyrics/CONTEXT.md](lyrics/CONTEXT.md). Drawing: [picture/CONTEXT.md](picture/CONTEXT.md).

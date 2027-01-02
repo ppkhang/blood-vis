@@ -12,6 +12,7 @@
   body.idle:not(.reading) #bar:not(:has(:focus-visible)) { transform: translateY(100%); }
   button, .file { font: inherit; padding: 10px 14px; border: 0; background: #fff; color: #0b0b0d; cursor: pointer; }
   button:hover, .file:hover { background: #ffd400; }
+  select { font: inherit; padding: 9px 8px; border: 0; background: #fff; color: #0b0b0d; }
   :focus-visible, .file:focus-within { outline: 3px solid #ffd400; outline-offset: 2px; }
   .file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   audio { height: 40px; }
@@ -27,7 +28,7 @@
   a { color: #ffd400; }
   #note { flex-basis: 100%; min-height: 1.2em; }
 </style>
-<canvas id="c" role="img" aria-label="Music visualizer: one 3D shape that becomes beams, a flower, a machine or blades depending on the song"></canvas>
+<canvas id="c" role="img" aria-label="Music visualizer: one 3D shape that becomes drifting pieces, a flower, a machine or blades depending on the song"></canvas>
 <div id="tube" hidden></div>
 <div id="bar">
   <form id="find"><input id="want" type="search" placeholder="YouTube link or song name" aria-label="YouTube link or song name" autocomplete="off" required><button>YouTube</button></form>
@@ -39,6 +40,7 @@
   <audio id="audio" controls hidden></audio>
   <button id="full">Full screen</button>
   <label><input id="words" type="checkbox" title="Works with a song file or YouTube. The song's title is sent to lrclib.net, vocadb.net and utaitedb.net to find the lyrics; the sound itself stays on this PC."> Lyrics (Japanese)</label>
+  <label>Shapes <select id="theme"><option value="">Match the song</option><option value="soft">Soft</option><option value="voice">Singer</option><option value="guitar">Loud guitars</option><option value="dance">Dance</option><option value="huge">Huge</option></select></label>
   <label><input id="calm" type="checkbox"> Less flashing</label>
   <form id="keyed" hidden><input id="key" type="password" placeholder="YouTube API key" aria-label="YouTube API key" autocomplete="off" required><button>Save key</button></form>
   <ul id="hits" hidden></ul>

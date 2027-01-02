@@ -13,9 +13,9 @@ web/               the page. Files right here: where the sound comes from, and w
   lyrics/          finding, reading, timing and showing lyrics
   picture/         drawing: the form, scenes, colours, overlays
   models/          speech and splitting models, not in git
-  vis.wasm         built from blood/, not in git
+  *.wasm           built from blood/, not in git
 docs/measurements/ what was tried and measured, by topic
-build.ps1          checks, tests and builds blood/ into web/vis.wasm (needs Docker)
+build.ps1          checks, tests and builds blood/ into web/vis.wasm and web/shapes.wasm (needs Docker)
 serve.py           serves web/ on http://localhost:8137
 ```
 
@@ -27,7 +27,7 @@ serve.py           serves web/ on http://localhost:8137
 | Song files, YouTube, mic, splitting into tracks | [web/CONTEXT.md](web/CONTEXT.md) | `web/picture/`, `web/lyrics/` |
 | Lyrics: wrong words, wrong time, how they look | [web/lyrics/CONTEXT.md](web/lyrics/CONTEXT.md) | `blood/` |
 | Scenes, colours, overlays, flashing | [web/picture/CONTEXT.md](web/picture/CONTEXT.md) | `web/lyrics/`, except `words.js` for type on screen |
-| 3D shapes | [blood/CONTEXT.md](blood/CONTEXT.md), then `web/picture/form.js` | `web/lyrics/` |
+| 3D shapes | [blood/CONTEXT.md](blood/CONTEXT.md), then `web/shapes.js` | `web/lyrics/` |
 | Why a number is what it is | the one file in `docs/measurements/` the folder's guide names | the other ones |
 
 ## Rules

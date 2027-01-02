@@ -431,6 +431,10 @@ export async function lyrics() {
   // Once one site has lyrics, one that keeps failing is not asked again and one that hangs is cut off. With nothing found, the failing one gets all its tries.
   const sites = async (has, counts) => { let tries = 0; const t = performance.now(), { all, down } = await askAll([async () => has ? [{ id: 1 }] : [], async () => { tries++; throw new Error('503'); }, (q, late) => has && !counts ? new Promise((_, no) => late.addEventListener('abort', () => no(late.reason))) : []], ['a'], { pause: 1, grace: 30, rest: [200, 1], ...(counts && { counts }) }); return [all[0].length, down, tries, performance.now() - t < 150].join(); };
   // Another song by the same artist is no answer.
+  const parted = [[5, 0, 1], [9, 0, 1], [20, 1, 9], [24, 1, 9], [40, 0, 4], [60, 1, 9]].map(([at, chorus, seed]) => ({ at, out: at + 3, nth: 0, chorus: !!chorus, part: { seed } }));
+  const { called, where } = await import('./lyrics/lines.js');
+  tests.where = [1, 6, 15, 21, 25, 41, 50, 61, 70].map(t => where(parted, t)).join() === 'INTRO,PART 1,BREAK,CHORUS 1,CHORUS 1,PART 2,BREAK,CHORUS 2,OUTRO' && where([], 3) === '';
+  tests.called = called('【MV】SOME SONG _ Singer - Singer.mp3') === 'SOME SONG' && called('青い時計.mp3') === '青い時計' && called('') === '';
   tests.sameSong = ['Tokyo Night', 'TOKYO NIGHT', 'Summer Song', 'Some One', 'Tokyo', ''].map(s => +sameSong(s, ['Tokyo Night Some One', 'Tokyo Night', 'Some One'])).join('') === '110000';
   tests.oneIsEnough = await sites(true) === '1,2,1,true' && await sites(false) === '0,1,3,false' && await sites(true, s => s.timed) === '1,1,3,false';
   // The key word of a line: the held one first, else the one that says most, never one that flashes by. It fills the page, all of the phrase stays on it, and its pieces add up to the whole.
@@ -454,9 +458,16 @@ export async function lyrics() {
   const fronts = () => { const c = []; for (let i = 0; i < data.length; i += 8) if (data[i + 6] === 1 && data[i + 2] > 0.004 && data[i + 3] > 0.01) c.push([...data.slice(i, i + 4)]); return c; }, near = (a, b) => Math.abs(a[0] - b[0]) < (a[2] + b[2]) * 0.38 && Math.abs(a[1] - b[1]) < (a[3] + b[3]) * 0.38;
   const walk = (list, aspect, power, split = null) => { let hits = 0, good = true; reset(); for (let t = 0.9; t < list.at(-1).out + 1; t += 1 / 30) { show(list, t, 1 / 30, { power, split }, aspect, true); const c = fronts(), now = list.findLast(p => p.at <= t && t < p.out - 0.17); hits = c.some((q, i) => c.some((v, k) => k > i && near(q, v))) ? hits + 1 : 0; good &&= hits < 4 && c.every(q => Math.abs(q[0]) + q[2] / 2 < aspect / 2 + 0.005 && Math.abs(q[1]) + q[3] / 2 < 0.505) && (!now || c.length >= now.times.filter(x => x <= t).length); } return good; };
   // A song that was taken apart: the voice is at `voice(p)` while a phrase is sung, and somebody drums twice a second where `drums(p)` says so.
-  const { WIDE, LOWS } = await import('./parts.js'), { lonely } = await import('./lyrics/words.js'), KICK = 0, VOICE = 25;
+  const { WIDE, LOWS } = await import('./parts.js'), { lonely, log: shownWords } = await import('./lyrics/words.js'), KICK = 0, VOICE = 25;
   const halves = (list, voice, drums) => { const wide = WIDE.length, slot = s => WIDE.findIndex(w => w[0] === s), heard = new Float32Array(Math.ceil(list.at(-1).out * 60 + 60) * wide); for (const p of list) for (let i = Math.ceil(p.at * 60); i < p.out * 60; i++) { heard[i * wide + slot(VOICE)] = voice(p); heard[i * wide + slot(LOWS)] = 0.9; heard[i * wide + slot(KICK)] = +(drums(p) && i % 30 < 1 || drums(p) && i === Math.ceil(p.at * 60)); } return { heard }; };
   tests.lineFits = [1.78, 1, 0.56].every(a => [0.2, 0.9].every(v => [0.5, 1.2].every(step => walk(song(24, step), a, v)))) && [1.78, 1, 0.56].every(a => { const list = song(24, 1.2); return walk(list, a, 0.5, halves(list, p => p.line % 12 < 6 ? 0.5 : 0.8, p => p.line % 12 > 5)); });
+  // Songs that start with another line show their words in other ways, and every way fits.
+  shownWords.length = 0;
+  tests.everyWay = verse.every((_, k) => walk(song(24, 1.2, [...verse.slice(k), ...verse.slice(0, k)]), 1.78, 0.9)) && ['ends', 'poster', 'columns', 'arc', 'sides'].every(w => shownWords.some(l => l.board === w));
+  // Lines that are up stay on the page when a drum makes them hop. Words that are just coming or going do not count.
+  const over = (list, hit) => { reset(); const all = []; for (let t = 0.9; t < list.at(-1).out; t += 1 / 30) { show(list, t, 1 / 30, { power: 0.9, hit: hit && Math.round(t * 30) % 15 === 0 ? 1 : 0 }, 1.78); all.push(fronts().map(q => Math.max(Math.abs(q[0]) + q[2] / 2 - 0.89, Math.abs(q[1]) + q[3] / 2 - 0.5))); } return all; };
+  const out = Math.max(...verse.flatMap((_, k) => { const list = song(24, 1.2, [...verse.slice(k), ...verse.slice(0, k)]).map(p => ({ ...p, key: null })), a = over(list, false), b = over(list, true); return b.flatMap((c, t) => [-6, 0, 8].every(d => a[t + d]?.length === c.length) ? c.filter((_, i) => a[t][i] < 0) : []); }));
+  tests.hopFits = out < 0.02;
   // All of a line is up at its end and none of it has moved.
   const still = (list, t, power, more = {}) => { const first = {}; reset(); let c; for (let s = 0.9; s <= t; s += 1 / 30) { show(list, s, 1 / 30, { power, ...more }, 1.78, true); c = fronts(); const p = list.findLast(p => p.at <= s); if (p && s > p.at + 0.1 && s < p.at + 0.2 && !p.nth) first[p.line] = c[0]; } return { c, first: Object.values(first) }; }, plain = song(6, 1, ['ねこの こえが きこえる', 'とおい まちの あかり']);
   tests.wholeLine = still(plain, 3.75, 0.9).c.length === 10 && still(plain, 3.75, 0.2).c.length === 10 && near(still(plain, 1.5, 0.9).c[0], still(plain, 3.75, 0.9).c[0]);
@@ -467,6 +478,14 @@ export async function lyrics() {
   // A word said again and again adds up in even steps, and the last one gets the page.
   const counted = song(5, 0.8, ['つきよ']).map((p, i) => ({ ...p, at: 1 + i, times: [0, 0.1, 0.2].map(k => 1 + i + k), out: 1.97 + i, line: i })), added = still(counted, 4.7, 0.9).c, last = still(counted, 5.4, 0.9).c, steps = [0, 3, 6].map(i => added[i + 3][0] - added[i][0]);
   tests.countsUp = added.length === 12 && steps.every(s => Math.abs(s - steps[0]) < 0.02 && Math.abs(s) > 0.1) && last.length === 3 && last[0][3] > added[0][3] * 2;
+  // The next word that is counted stands in columns, the first one at the right.
+  const again2 = [...counted, ...counted.map((p, i) => ({ ...p, text: 'あさひ', at: 12 + i, times: p.times.map(v => v + 11), out: p.out + 11, line: 9 + i }))], deep = still(again2, 15.7, 0.9).c;
+  tests.countsDown = deep.length === 12 && deep.every((q, i) => i % 3 ? Math.abs(q[0] - deep[i - 1][0]) < 0.01 && q[1] < deep[i - 1][1] : !i || q[0] < deep[i - 1][0] - 0.1);
+  // A chorus opens with a word as big as the page, and no other word gets that big shortly before it.
+  const into = song(18, 0.9, ['ねこの こえが きこえる', 'あおぞらを ゆく', 'とおい まちの あかり']).map(p => ({ ...p, key: [...p.text].map(() => true) })), biggest = t => { reset(); show(into, t, 1 / 30, { power: 0.9 }, 1.78, true); return Math.max(...fronts().map(q => q[3])); }, entry = into.find(p => p.chorus);
+  tests.opensBig = biggest(entry.at + 0.7) > 0.3 && into.filter(p => p.at < entry.at && p.at > entry.at - 8).every(p => biggest(p.at + 0.7) < biggest(entry.at + 0.7) * 0.8);
+  const sudden = song(3, 1.2, ['あおぞらを ゆくよ']).map(p => ({ ...p, chorus: false, key: [...p.text].map((_, i) => i < 2) })), lands = sudden[1].at, tops = [false, true].map(on => { reset(); for (let t = 0.97; t < lands + 0.7; t += 1 / 30) show(sudden, t, 1 / 30, { power: 0.9, opens: on && t > lands + 0.1 && t < lands + 0.3 }, 1.78, true); return fronts(); });
+  tests.opensNow = tops[0].length === 8 && tops[1].length === 3 && Math.max(...tops[1].map(q => q[3])) > 0.4;
   // A held last word stays while it is sung, but not for ever, and makes way for the next.
   tests.heldStay = up([ph('いぬ', 1, 2)], 2.5, 3) === 2 && up([ph('いぬ', 1, 2)], 3.3, 3) === 0 && up([ph('いぬ', 1, 2)], 2.1) === 0 && up([ph('いぬ', 1, 2)], 5, 9) === 0 && up([ph('いぬ', 1, 2), ph('さかな', 2.5, 4)], 2.8, 9) === 3;
   reset();
@@ -676,7 +695,7 @@ export async function acts() {
     nothingByItself: names(play(60, () => ({}))) === 'breathe', mildIsCalm: !/squeeze|fooled|hurt|crowd/.test(names(play(60, t => ({ fill: true, hit: Math.round(t * 60) % 40 === 0, press: t % 20 > 15 ? 1 : 0, gap: t % 20 > 18 }), { mild: true }))),
     drumsComeIn: Math.abs(comes(1, 7, 7.4, 7.8, 8.2) - 2) < 0.02 && comes(1, 7, 11) === Infinity && comes(4, 7, 7.4, 7.8, 8.2) === Infinity,
     aloneThenGive: names(small).startsWith('breathe alone give'), staysShut: names(shy) === 'breathe wait give breathe' && shy[2][1] === 10, oneRelease: names(once).split('give').length <= 2,
-    presses: names(play(8, t => ({ press: t > 3 && t < 5 ? 0.8 : 0 }))) === 'breathe squeeze breathe', rests: busy.filter(([n]) => n === 'breathe').length > 5, crowdIsRare: busy.filter(([n]) => n === 'crowd').length <= 4,
+    waitsVary: [{}, { kick: true }, { mild: true }].every(m => { const s = newStage(); for (let i = 0; i < 300 * 60; i++) choose(s, { tier: 7, press: 0, due: 30 - i / 60 % 30, ...m }, i / 60); return s.ways.length > 4 && s.ways.every((w, i) => w !== s.ways[i - 1]) && s.ways.filter(w => w === 'lid').length < 3; }), presses: names(play(8, t => ({ press: t > 3 && t < 5 ? 0.8 : 0 }))) === 'breathe squeeze breathe', rests: busy.filter(([n]) => n === 'breathe').length > 5, crowdIsRare: busy.filter(([n]) => n === 'crowd').length <= 4,
   };
 }
 
@@ -866,4 +885,16 @@ export async function drives() {
   const all = { plucked, machine: await mono(await tracks(['machine'], 20)), blade: await mono(await tracks(['blade'], 20)), rock: await mono((await denseSong(1, 20)).song) };
   const at = Object.fromEntries(Object.entries(all).map(([k, x]) => [k, [driveOf(x), driveOf(x.map(v => v * 0.2))]]));
   return { ...at, ok: at.plucked[0] < 0.3 && at.plucked[0] < at.machine[0] && at.machine[0] < at.blade[0] && at.blade[0] < at.rock[0] && Object.values(at).every(([a, b]) => Math.abs(a - b) < 0.05) };
+}
+
+/** Which bodies made-up songs get. Every step has some, each song gets mostly its own kind, what was just on waits, and a kind picked in the menu is the only one. */
+export async function casts() {
+  const { BODIES, cast, KINDS } = await import('./shapes.js'), steps = [1, 2, 3, 4, 5, 6, 7], of = k => ({ soft: 0.2, guitar: 0.2, dance: 0.2, [k]: 0.9 }), has = (i, k) => BODIES[i].kinds.includes(k);
+  const first = Object.fromEntries(['soft', 'guitar', 'dance'].map(k => [k, steps.map(step => cast({ step, like: of(k), lately: [] }))]));
+  const fits = Object.entries(first).every(([k, all]) => all.every((got, n) => got.length && new Set(got).size === got.length && (has(got[0], k) || !BODIES.some(b => b.kinds.includes(k) && b.steps[0] <= n + 1 && b.steps[1] >= n + 1))));
+  const was = first.guitar[3], waits = cast({ step: 4, like: of('guitar'), lately: was.map(i => BODIES[i].name) })[0] !== was[0];
+  const picked = KINDS.every(k => steps.every(step => { const got = cast({ step, like: of('dance'), theme: k, lately: [] }); return got.length > 1 && got.every(i => has(i, k)); }));
+  const quiet = [1, 2, 3].every(step => { const got = cast({ step, like: of('soft'), mild: true, lately: [] }); return got.length > 1 && got.every(i => has(i, 'soft') || has(i, 'voice')); });
+  const known = BODIES.length === 35 && BODIES.every(b => b.kinds.every(k => KINDS.includes(k)));
+  return { first: Object.fromEntries(Object.entries(first).map(([k, all]) => [k, all.map(got => got.map(i => BODIES[i].name).join(' '))])), fits, waits, picked, quiet, known, ok: fits && waits && picked && quiet && known };
 }

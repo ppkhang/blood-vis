@@ -57,4 +57,4 @@ export function traits(x) {
   const s = shape(x);
   return { press: part((9 - s.swing) / 5), air: part((s.air + 17) / 8), wall: part((filled(x) + 10.5) / 4.5), hits: part((s.thumps - 1) / 2.5) };
 }
-export const driveOf = x => Object.values(traits(x)).reduce((a, b) => a + b) / 4;
+export const driveOf = (x, all = traits(x)) => Object.values(all).reduce((a, b) => a + b) / 4;

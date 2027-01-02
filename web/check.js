@@ -695,7 +695,7 @@ export async function acts() {
     nothingByItself: names(play(60, () => ({}))) === 'breathe', mildIsCalm: !/squeeze|fooled|hurt|crowd/.test(names(play(60, t => ({ fill: true, hit: Math.round(t * 60) % 40 === 0, press: t % 20 > 15 ? 1 : 0, gap: t % 20 > 18 }), { mild: true }))),
     drumsComeIn: Math.abs(comes(1, 7, 7.4, 7.8, 8.2) - 2) < 0.02 && comes(1, 7, 11) === Infinity && comes(4, 7, 7.4, 7.8, 8.2) === Infinity,
     aloneThenGive: names(small).startsWith('breathe alone give'), staysShut: names(shy) === 'breathe wait give breathe' && shy[2][1] === 10, oneRelease: names(once).split('give').length <= 2,
-    presses: names(play(8, t => ({ press: t > 3 && t < 5 ? 0.8 : 0 }))) === 'breathe squeeze breathe', rests: busy.filter(([n]) => n === 'breathe').length > 5, crowdIsRare: busy.filter(([n]) => n === 'crowd').length <= 4,
+    waitsVary: [{}, { kick: true }, { mild: true }].every(m => { const s = newStage(); for (let i = 0; i < 300 * 60; i++) choose(s, { tier: 7, press: 0, due: 30 - i / 60 % 30, ...m }, i / 60); return s.ways.length > 4 && s.ways.every((w, i) => w !== s.ways[i - 1]) && s.ways.filter(w => w === 'lid').length < 3; }), presses: names(play(8, t => ({ press: t > 3 && t < 5 ? 0.8 : 0 }))) === 'breathe squeeze breathe', rests: busy.filter(([n]) => n === 'breathe').length > 5, crowdIsRare: busy.filter(([n]) => n === 'crowd').length <= 4,
   };
 }
 
@@ -885,4 +885,16 @@ export async function drives() {
   const all = { plucked, machine: await mono(await tracks(['machine'], 20)), blade: await mono(await tracks(['blade'], 20)), rock: await mono((await denseSong(1, 20)).song) };
   const at = Object.fromEntries(Object.entries(all).map(([k, x]) => [k, [driveOf(x), driveOf(x.map(v => v * 0.2))]]));
   return { ...at, ok: at.plucked[0] < 0.3 && at.plucked[0] < at.machine[0] && at.machine[0] < at.blade[0] && at.blade[0] < at.rock[0] && Object.values(at).every(([a, b]) => Math.abs(a - b) < 0.05) };
+}
+
+/** Which bodies made-up songs get. Every step has some, each song gets mostly its own kind, what was just on waits, and a kind picked in the menu is the only one. */
+export async function casts() {
+  const { BODIES, cast, KINDS } = await import('./shapes.js'), steps = [1, 2, 3, 4, 5, 6, 7], of = k => ({ soft: 0.2, guitar: 0.2, dance: 0.2, [k]: 0.9 }), has = (i, k) => BODIES[i].kinds.includes(k);
+  const first = Object.fromEntries(['soft', 'guitar', 'dance'].map(k => [k, steps.map(step => cast({ step, like: of(k), lately: [] }))]));
+  const fits = Object.entries(first).every(([k, all]) => all.every((got, n) => got.length && new Set(got).size === got.length && (has(got[0], k) || !BODIES.some(b => b.kinds.includes(k) && b.steps[0] <= n + 1 && b.steps[1] >= n + 1))));
+  const was = first.guitar[3], waits = cast({ step: 4, like: of('guitar'), lately: was.map(i => BODIES[i].name) })[0] !== was[0];
+  const picked = KINDS.every(k => steps.every(step => { const got = cast({ step, like: of('dance'), theme: k, lately: [] }); return got.length > 1 && got.every(i => has(i, k)); }));
+  const quiet = [1, 2, 3].every(step => { const got = cast({ step, like: of('soft'), mild: true, lately: [] }); return got.length > 1 && got.every(i => has(i, 'soft') || has(i, 'voice')); });
+  const known = BODIES.length === 35 && BODIES.every(b => b.kinds.every(k => KINDS.includes(k)));
+  return { first: Object.fromEntries(Object.entries(first).map(([k, all]) => [k, all.map(got => got.map(i => BODIES[i].name).join(' '))])), fits, waits, picked, quiet, known, ok: fits && waits && picked && quiet && known };
 }

@@ -64,7 +64,9 @@ The speech model only knows Japanese. If no lyrics are found, only the Japanese 
 | File | What it does |
 |---|---|
 | `vis.blood` | Listens to the music |
-| `form.blood` | Shapes the 3D form |
+| `form.blood` | Shapes the 3D form: the first eight bodies |
+| `shapes/` | 27 more bodies, built on their own into `web/shapes.wasm` |
+| `web/shapes.js` | What each body suits, and which ones a song gets by how it sounds. The "Shapes" menu picks one kind instead |
 | `vis_tests.blood`, `form_tests.blood` | Tests, run by every build |
 | `web/form.js` | The form, scenes, colours and glitches |
 | `web/acts.js` | What the page does to whoever watches: makes them wait, gives it all at once, leaves them alone... |
@@ -75,6 +77,6 @@ The speech model only knows Japanese. If no lyrics are found, only the Japanese 
 | `web/look.js`, `web/listen.js`, `web/lines.js`, `web/words.js` | Lyrics: finding them online, reading the song, matching, showing |
 | `bench.md` | Measurements |
 | `Dockerfile` | Blood 0.0.28, Clang and the WebAssembly linker |
-| `build.ps1` | Checks, tests and builds `web/vis.wasm` |
+| `build.ps1` | Checks, tests and builds `web/vis.wasm` and `web/shapes.wasm` |
 
 Blood is pre-alpha and changes without backward compatibility, so its version is pinned in the `Dockerfile`.

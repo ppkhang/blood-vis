@@ -66,7 +66,7 @@ export let version = 0;
 export const data = new Float32Array(COUNT * 8);
 export const log = [];
 /** What is on screen, newest last: { p: the phrase, look: from place() or lay(), slot: its row in the sheet, end: when it goes }. Of a group also `g` from grouped(), `of`: the part each character is in, and `till`: when each part has to make room. */
-let cards = [], nudge = 0;
+let cards = [], nudge = 0, hitAt = -9;
 export function reset() { cards = []; }
 
 /**
@@ -425,6 +425,23 @@ const WAYS = {
     const n = long.length, rows = Math.ceil(n / 2), edge = 0.46 * aspect;
     return aspect < 1.2 ? null : long.map((l, k) => { const u = Math.min(cap, 0.31 * aspect / l, (rows > 1 ? 0.4 : 0.6) / high[k]), left = k % 2 === 0 === side > 0; return { u, x: left ? -edge : edge - l * u, y: n < 3 ? (k ? -0.1 : 0.1) * (n - 1) : n === 3 ? 0.24 - k * 0.24 : k < 2 ? 0.23 : -0.23 }; });
   },
+  // A block at one side, every row as wide as the others, so short pieces get big. The form goes to the other side.
+  poster({ long, high, aspect, side }) {
+    if (aspect < 1.2 || long.length < 2) return null;
+    const tall = long.map((l, k) => high[k] / l * 1.06), W = Math.min(0.5 * aspect, 0.88 / tall.reduce((a, v) => a + v, 0), 0.4 / Math.max(...tall)), x = side > 0 ? -0.46 * aspect : 0.46 * aspect - W;
+    let y = tall.reduce((a, v) => a + v, 0) * W / 2;
+    return long.map((l, k) => { y -= tall[k] * W; return { u: W / l, x, y: y + tall[k] * W / 2 }; });
+  },
+  // Bent around the form: the first half of the line over it, the second half under it.
+  arc({ long, high, aspect, cap, side }) {
+    if (aspect < 1.2) return null;
+    const n = long.length, half = Math.ceil(n / 2), rows = n > 1 ? [[0, half], [half, n]] : [[0, 1]];
+    return rows.flatMap(([a, b], r) => {
+      const sum = long.slice(a, b).reduce((x, v) => x + v, 0) + (b - a - 1) * 0.7, u = Math.min(cap, 1.5 / sum, 0.22 / Math.max(...high.slice(a, b))), up = n > 1 ? (r ? -1 : 1) : side;
+      let x = -sum * u / 2;
+      return long.slice(a, b).map((l, k) => { const at = x; x += (l + 0.7) * u; return { u, x: at, y: up * (0.47 - u * Math.max(...high.slice(a, b)) / 2), bend: up }; });
+    });
+  },
   // Sung alone and softly: one small line under the form, always the same size and in the same place. What does not fit goes under it.
   low({ long, aspect }) {
     for (let u = aspect > 1 ? 0.08 : 0.065; ; u *= 0.9) {
@@ -456,13 +473,13 @@ function lay({ parts, whole, of, list, quiet }, aspect, { seed, round, taken, sl
     const m = sizes(strong), sum = f => parts.map((_, k) => c.reduce((a, _, i) => of[i] === k ? a + f(i) : a, 0)), high = parts.map((_, k) => Math.max(...m.filter((_, i) => of[i] === k)));
     const put = WAYS[name]({ long: sum(i => width[i] * m[i]), deep: sum(i => m[i]), high, aspect, side, way: list?.way, can: parts.every(p => down(p.text)), cap: list ? 0.2 : chorus || whole.lead ? 0.34 : 0.26 });
     if (!put) return null;
-    const run = parts.map(() => 0), tall = !!put[0].tall, at = c.map((_, i) => { const q = put[of[i]], s = m[i] * q.u, along = tall ? s : s * width[i], mid = run[of[i]] + along / 2; run[of[i]] += along; return tall ? [q.x, q.y - mid] : [q.x + mid, q.y - (high[of[i]] - m[i]) * q.u * 0.4]; });
-    const size = Math.max(...put.map(q => q.u)), look = { tall, at, size, more: c.map((_, i) => m[i] * put[of[i]].u / size), name }, all = boxes({ ...look, at: at.map(q => q.map(v => v / size)), middle: [0, 0], wide: width }, of);
+    const run = parts.map(() => 0), tall = !!put[0].tall, at = c.map((_, i) => { const q = put[of[i]], s = m[i] * q.u, along = tall ? s : s * width[i], mid = run[of[i]] + along / 2; run[of[i]] += along; const X = q.x + mid, Y = q.y - (high[of[i]] - m[i]) * q.u * 0.4; return tall ? [q.x, q.y - mid] : q.bend ? [Math.sin(X), Y - q.bend * (1 - Math.cos(X)), -X * q.bend] : [X, Y]; });
+    const size = Math.max(...put.map(q => q.u)), look = { tall, at, size, more: c.map((_, i) => m[i] * put[of[i]].u / size), name }, all = boxes({ ...look, at: at.map(q => q.slice(0, 2).map(v => v / size)), middle: [0, 0], wide: width }, of);
     return { ...look, all, least: Math.min(...put.map((q, k) => q.u * Math.min(...m.filter((_, i) => of[i] === k)))), free: !taken.some(b => touch(b, all[0])) };
   }).filter(Boolean);
   const mirror = part?.dir ?? 1, turned = (names, by) => names.map((_, k) => names[(k + by) % names.length]);
-  // Parts have two ways in turn and change sides with every line. A chorus has one way for each of its lines. Right before it: top, then bottom.
-  const names = list ? ['count'] : quiet ? ['low'] : whole.lead ? ['ends', 'columns', 'sides'] : turned(['ends', 'columns', 'sides'], (seed >>> 3) + (chorus ? line >>> 5 : whole.line % 2));
+  // Parts have two ways in turn, other ones after eight lines, and change sides with every line. A chorus has one way for each of its lines. Right before it: top, then bottom.
+  const names = list ? ['count'] : quiet ? ['low'] : whole.lead ? ['ends', 'columns', 'sides'] : turned(['ends', 'poster', 'columns', 'arc', 'sides'], (seed >>> 3) + (chorus ? line >>> 5 : whole.line % 2 + Math.floor(whole.line / 8)));
   const all = quiet || list ? tries(names, 1, 1) : [mirror, -mirror].flatMap(side => [1.9, 1.35].flatMap(strong => tries(names, strong, side))), fits = all.filter(l => l.least >= 0.1);
   const look = (quiet || list ? fits[0] : fits.filter(l => l.free).sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name))[0] ?? fits[0]) ?? all.reduce((a, l) => l.least > a.least ? l : a), { tall, size, more } = look;
   // The same layout when a chorus is back, with one new thing: outlines, then boxes, on every second piece.
@@ -470,7 +487,7 @@ function lay({ parts, whole, of, list, quiet }, aspect, { seed, round, taken, sl
   ink(c, slot, { tall, tile, hollow, band: false, size, more, halo: quiet });
   const edges = [0, 1].map(d => [Math.min(...look.all.map(b => b[d * 2])), Math.max(...look.all.map(b => b[d * 2 + 1]))]), middle = edges.map(([a, b]) => (a + b) / 2);
   const shown = key?.map((k, i) => k && !tile?.[i] && !hollow?.[i]), starts = parts.map((_, k) => of.indexOf(k));
-  return { aspect, face, loose: null, tile, hollow, copies: null, band: false, slant: face === FONT && !tile && !quiet && (seed >>> 11) % 3 === 0 ? 0.22 : 0, tilt: 0, turned: null, high: null, bits: !quiet && !list && shown?.some(Boolean) ? build(c, shown, part, face, span) : [], size, middle, tall, wide: width, more, at: look.at.map(q => q.map((v, d) => (v - middle[d]) / size)), first: parts.flatMap((p, k) => firsts(p.text).map(i => i + starts[k])), board: look.name };
+  return { aspect, face, loose: null, tile, hollow, copies: null, band: false, slant: face === FONT && !tile && !quiet && look.name !== 'arc' && (seed >>> 11) % 3 === 0 ? 0.22 : 0, tilt: 0, turned: look.name === 'arc' ? look.at.map(q => q[2]) : null, leaves: (seed >>> 13) % 3, moves: (seed >>> 15) % 3, high: null, bits: !quiet && !list && look.name !== 'arc' && shown?.some(Boolean) ? build(c, shown, part, face, span) : [], size, middle, tall, wide: width, more, at: look.at.map(q => [0, 1].map(d => (q[d] - middle[d]) / size)), first: parts.flatMap((p, k) => firsts(p.text).map(i => i + starts[k])), board: look.name };
 }
 /**
  * Fills `data` for this moment. `phrases` come from lines.js, `t` is where the song is in seconds or null, `hit` how hard a drum
@@ -482,6 +499,7 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
   data.fill(0);
   lean.fill(0);
   nudge = Math.max(calm ? 0 : hit, nudge * Math.exp(-dt * 14));
+  if (t !== null && (hit > 0.3 && t - hitAt > 0.25 || t < hitAt)) hitAt = t;
   if (t === null || t < cards.at(-1)?.p.at - 0.1) cards = [];
   let top = cards.at(-1);
   if (p?.line !== undefined) top = together(phrases, p, t, aspect, power, split, opens);
@@ -509,7 +527,7 @@ export function show(phrases, t, dt, { hit = 0, held = 0, sung = false, power = 
   cards = cards.filter(c => t < c.end);
   for (const c of cards) draw(c, t, c === top ? held : 0, force, calm);
   const marked = top?.p.key?.flatMap((k, i) => k ? [i] : []) ?? [], spot = d => top.look.middle[d] + marked.reduce((a, i) => a + top.look.at[i][d], 0) / marked.length * top.look.size;
-  return { on: cards.length > 0, at: [0, 1].map(d => cards.reduce((a, c) => a + c.look.middle[d], 0) / (cards.length || 1)), key: marked.length ? [spot(0), spot(1)] : null, around: !!top?.g && !top.g.quiet && !!top.look.board && top.g.parts.length > 1, word: cards.at(-1)?.p.text ?? '', chorus: !!cards.at(-1)?.p.chorus };
+  return { on: cards.length > 0, at: [0, 1].map(d => cards.reduce((a, c) => a + c.look.middle[d], 0) / (cards.length || 1)), key: marked.length ? [spot(0), spot(1)] : null, around: !!top?.g && !top.g.quiet && !!top.look.board && top.look.board !== 'poster' && top.g.parts.length > 1, word: cards.at(-1)?.p.text ?? '', chorus: !!cards.at(-1)?.p.chorus };
 }
 /** The card for the group that is sung at `t`, a new one if it just began. */
 function together(phrases, p, t, aspect, power, split, opens) {
@@ -539,7 +557,7 @@ function together(phrases, p, t, aspect, power, split, opens) {
     top.till = theirs.map(b => Math.min(top.p.out + linger, ...(copied ? [parts[0].at] : mine.map((m, k) => touch(b, m) ? parts[k].at - 0.03 : Infinity))));
     top.end = top.p.out + linger;
   }
-  log.push({ word: whole.text, late: +(t - whole.at).toFixed(3) });
+  log.push({ word: whole.text, late: +(t - whole.at).toFixed(3), board: look.board });
   const card = { g, p: whole, of: g.of, slot, feel: [], gone: [], look, end: whole.out, began: t };
   cards = [...(stays ? [top] : []), card];
   return card;
@@ -559,12 +577,14 @@ function draw(card, t, held, force, calm) {
     if (since < 0) return;
     // One that has left stays away, also when the end moves on because the last one is held.
     // Lines go the way they came, first letter first.
-    const until = loose ? leaves(loose, p.times, loose[i], end) : Math.min(end, till?.[of ? of[i] : 0] ?? end) - (look.board && last && !calm ? 0.07 * (1 - i / last) : 0), leave = Math.min(1, (until - t) / (calm ? 0.15 : 0.06));
+    const until = loose ? leaves(loose, p.times, loose[i], end) : Math.min(end, till?.[of ? of[i] : 0] ?? end) - (look.board && last && !calm ? 0.07 * (1 - i / last) : 0), quick = Math.min(1, (until - t) / (calm ? 0.15 : 0.06)), long = Math.max(0.06, Math.min(0.24, (until - p.times[last]) * 0.4));
+    // Some parts let their letters fall, others blow them out of the page. Both are over before the next words need the place.
+    const away = look.leaves && !calm && !g?.quiet && quick > 0 ? Math.max(0, 1 - (until - t) / long) ** 2 : 0, leave = look.leaves && !calm && !g?.quiet ? Math.min(1, Math.ceil(quick)) : quick, falls = look.leaves === 1, side = i % 2 ? 1 : -1;
     if (leave <= 0 && !loose) return;
     if (loose && (gone[loose[i]] ||= leave <= 0)) return;
     // Each one is as big as it was sung, and stays so. The page needs a moment to hear how hard that is.
     if (since < 0.2 || feel[i] === undefined) feel[i] = force;
-    const shout = Math.max(0, Math.min(1, (feel[i] - 0.78) / 0.17)), soft = Math.max(0, Math.min(1, (0.52 - feel[i]) / 0.25)), s = size * grow * more[i] * (1 + shout * 0.08 - soft * 0.2);
+    const shout = Math.max(0, Math.min(1, (feel[i] - 0.78) / 0.17)), soft = Math.max(0, Math.min(1, (0.52 - feel[i]) / 0.25)), s = size * grow * more[i] * (1 + shout * 0.08 - soft * 0.2) * (falls ? 1 : 1 + away);
     // Screamed ones slam in and shake, soft ones ease in.
     const come = calm ? 0 : Math.exp(-since * 20), pop = 1 + (calm ? 0 : ((move ? 0.1 : 0.3) + shout * 0.6) * (1 - soft) * Math.exp(-since * (28 - shout * 12)) - soft * 0.45 * Math.exp(-since * 9)), shake = calm ? 0 : shout * size * 0.06 * Math.exp(-since * 7), tick = Math.floor(t * 30) + first[i] * 7;
     // A held note pulls its character out along the line, into the room of the next one, and lets go when that is sung.
@@ -573,8 +593,8 @@ function draw(card, t, held, force, calm) {
     const next = first[i + 1] === i + 1 ? p.times[i + 1] : 0, pull = Math.min(room, i === last ? (age > 0.35 ? held * 0.7 : 0) : t < next && next - when > 0.45 && !g?.quiet ? Math.max(0, Math.min(0.7, (age - 0.25) * 1.1)) : 0), w = wide[i] * s * pop * (tall ? 1 : 1 + pull) * (move === 3 ? 1 - come * 0.9 : move === 6 ? 1 + come * 0.8 : 1) * (move === 4 ? 1 + come * 1.5 : 1), h = (move === 4 ? 1 + come * 1.5 : move === 6 ? 1 - come * 0.9 : 1) * s * (high?.[i] ?? 1) * pop * (tall ? 1 + pull : 1) * leave;
     // Each part of the song has its own way in: from the side, from above or below, or opening up.
     // Or landing from close up, spreading out from the middle, standing up from flat, or tumbling in.
-    const roll = calm ? 0 : Math.exp(-since * 11), angle = tilt + (turned ? turned[i] + (calm ? 0 : Math.sin(t * 2.2 + i * 1.7) * 0.04) : 0) + (move === 7 ? roll * 1.3 * dir : 0);
-    const off = look.board && leave < 1 && !calm ? (1 - leave) * s * dir * 0.6 : 0, drift = look.board && !g.quiet && !calm ? 1 + Math.min(5, t - p.at) * 0.008 : 1, shift = s * come * dir, open = move === 5 && !loose ? 1 - come : 1, x = middle[0] * drift - (move === 1 ? shift + off : 0) + Math.sin(tick * 12.9) * shake + at[i][0] * size * grow * drift * open + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] * drift - (move === 2 ? shift + off : 0) + (move === 7 ? roll * s * 0.4 : 0) + Math.sin(tick * 78.2) * shake + at[i][1] * size * grow * drift - (tall ? pull * s / 2 : 0), half = Math.min(1, wide[i]) / 2 * 0.98, u = i + 0.5, deep = size * (p.chorus ? 0.1 : 0.045) * (high ? 0.45 : 1);
+    const roll = calm ? 0 : Math.exp(-since * 11), angle = tilt + (turned ? turned[i] + (calm || look.board ? 0 : Math.sin(t * 2.2 + i * 1.7) * 0.04) : 0) + (move === 7 ? roll * 1.3 * dir : 0) + away * side * (falls ? 0.9 : 0.4);
+    const off = look.board && leave < 1 && !calm ? (1 - leave) * s * dir * 0.6 : 0, drift = look.board && !g.quiet && !calm && look.moves === 0 ? 1 + Math.min(4, t - p.at) * 0.012 : 1, slide = look.board && !g.quiet && !calm && look.moves === 1 ? (of[i] % 2 ? -1 : 1) * dir * (Math.min(4, t - p.at) - 2) * 0.014 : 0, hop = look.board && !g.quiet && !calm && look.moves === 2 ? Math.max(0, Math.sin(Math.max(0, Math.min(1, (t - hitAt - i * 0.025) / 0.18)) * Math.PI)) * s * 0.14 : 0, shift = s * come * dir, open = move === 5 && !loose ? 1 - come : 1, x = middle[0] * drift - (move === 1 ? shift + off : 0) + Math.sin(tick * 12.9) * shake + at[i][0] * size * grow * drift * open + (tall ? 0 : slide) + (falls ? 0 : away * (middle[0] + at[i][0] * size) * 1.6) + (tall ? 0 : pull * wide[i] * s / 2), y = middle[1] * drift - (move === 2 ? shift + off : 0) + (move === 7 ? roll * s * 0.4 : 0) + Math.sin(tick * 78.2) * shake + at[i][1] * size * grow * drift + hop + (tall ? slide : 0) + away * (falls ? -1.1 : (middle[1] + at[i][1] * size) * 1.6) - (tall ? pull * s / 2 : 0), half = Math.min(1, wide[i]) / 2 * 0.98, u = i + 0.5, deep = size * (p.chorus ? 0.1 : 0.045) * (high ? 0.45 : 1);
     // Built from its pieces, which fly in and then make way for the whole character.
     if (!calm && since < BUILD + 0.08 && bits.some(b => b.i === i)) {
       const [cx, cy] = [middle[0] + at[i][0] * size * grow, middle[1] + at[i][1] * size * grow], W = wide[i] * s, H = s * (high?.[i] ?? 1);

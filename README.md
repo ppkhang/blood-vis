@@ -61,20 +61,14 @@ The speech model only knows Japanese. If no lyrics are found, only the Japanese 
 
 ## Files
 
-| File | What it does |
+| Folder | What is in it |
 |---|---|
-| `vis.blood` | Listens to the music |
-| `form.blood` | Shapes the 3D form |
-| `vis_tests.blood`, `form_tests.blood` | Tests, run by every build |
-| `web/form.js` | The form, scenes, colours and glitches |
-| `web/acts.js` | What the page does to whoever watches: makes them wait, gives it all at once, leaves them alone... |
-| `web/sound.js`, `web/tube.js` | Where the sound comes from, YouTube |
-| `web/parts.js`, `web/split.js` | Splits a song file into drums, bass, voice and the rest, and keeps what was heard in each |
-| `web/hear.js` | Finds the kicks, snares, hats, crashes, bass notes and strokes in the single tracks |
-| `web/mild.js` | Scores how hard a whole song file drives before it plays: that sets how high its looks can go, and the mildest songs get a quiet look of their own |
-| `web/look.js`, `web/listen.js`, `web/lines.js`, `web/words.js` | Lyrics: finding them online, reading the song, matching, showing |
-| `bench.md` | Measurements |
-| `Dockerfile` | Blood 0.0.28, Clang and the WebAssembly linker |
-| `build.ps1` | Checks, tests and builds `web/vis.wasm` |
+| [`blood/`](blood/CONTEXT.md) | Listens to the music and shapes the 3D form, in Blood |
+| [`web/`](web/CONTEXT.md) | The page, where the sound comes from, splitting a song |
+| [`web/lyrics/`](web/lyrics/CONTEXT.md) | Lyrics: finding them online, reading the song, matching, showing |
+| [`web/picture/`](web/picture/CONTEXT.md) | Scenes, colours, glitches and overlays |
+| `docs/measurements/` | Measurements, by topic |
+
+Each folder's `CONTEXT.md` says what every file does. `build.ps1` checks, tests and builds `web/vis.wasm`, with the tools in the `Dockerfile`.
 
 Blood is pre-alpha and changes without backward compatibility, so its version is pinned in the `Dockerfile`.

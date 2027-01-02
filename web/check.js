@@ -460,6 +460,10 @@ export async function lyrics() {
   // Songs that start with another line show their words in other ways, and every way fits.
   shownWords.length = 0;
   tests.everyWay = verse.every((_, k) => walk(song(24, 1.2, [...verse.slice(k), ...verse.slice(0, k)]), 1.78, 0.9)) && ['ends', 'poster', 'columns', 'arc', 'sides'].every(w => shownWords.some(l => l.board === w));
+  // Lines that are up stay on the page when a drum makes them hop. Words that are just coming or going do not count.
+  const over = (list, hit) => { reset(); const all = []; for (let t = 0.9; t < list.at(-1).out; t += 1 / 30) { show(list, t, 1 / 30, { power: 0.9, hit: hit && Math.round(t * 30) % 15 === 0 ? 1 : 0 }, 1.78); all.push(fronts().map(q => Math.max(Math.abs(q[0]) + q[2] / 2 - 0.89, Math.abs(q[1]) + q[3] / 2 - 0.5))); } return all; };
+  const out = Math.max(...verse.flatMap((_, k) => { const list = song(24, 1.2, [...verse.slice(k), ...verse.slice(0, k)]).map(p => ({ ...p, key: null })), a = over(list, false), b = over(list, true); return b.flatMap((c, t) => [-6, 0, 8].every(d => a[t + d]?.length === c.length) ? c.filter((_, i) => a[t][i] < 0) : []); }));
+  tests.hopFits = out < 0.02;
   // All of a line is up at its end and none of it has moved.
   const still = (list, t, power, more = {}) => { const first = {}; reset(); let c; for (let s = 0.9; s <= t; s += 1 / 30) { show(list, s, 1 / 30, { power, ...more }, 1.78, true); c = fronts(); const p = list.findLast(p => p.at <= s); if (p && s > p.at + 0.1 && s < p.at + 0.2 && !p.nth) first[p.line] = c[0]; } return { c, first: Object.values(first) }; }, plain = song(6, 1, ['ねこの こえが きこえる', 'とおい まちの あかり']);
   tests.wholeLine = still(plain, 3.75, 0.9).c.length === 10 && still(plain, 3.75, 0.2).c.length === 10 && near(still(plain, 1.5, 0.9).c[0], still(plain, 3.75, 0.9).c[0]);

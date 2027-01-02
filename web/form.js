@@ -5,6 +5,8 @@ import * as words from './words.js';
 import { newBand, listen } from './band.js';
 import { newStage, choose, returns } from './acts.js';
 import { newMemory, remember, recall } from './memory.js';
+import { songName } from './sound.js';
+import { called, where } from './lines.js';
 
 const KICK = 0, SNARE = 1, HAT = 2, DROP = 5, BANDS = 1168, HITS = 1312, FULL = 36, BUSY = 37, BRIGHT = 38, BASS = 39, FORM = 44;
 const NOTE = 48, PITCH = 49, CHORD = 50, BUILD = 51, GAP = 52, BPM = 53, BEAT = 54, HUSH = 56, POWER = 43, TIER = 13, LEVEL = 3, LEAD = 17, BENT = 18, HOLDS = 19, VOICE = 25, SHIFT = 26, STRAIN = 27, PHRASE = 10, MOVED = 11, STROKE = 12, WEIGHT = 32, SCENE = 34, BREAK = 33, RIFF = 21, PHASE = 55;
@@ -243,11 +245,12 @@ const show = program(FULLSCREEN, `
   void main() {
     vec2 d = vec2(split, 0);
     vec3 c = vec3(texture(page, uv + d).r, texture(page, uv).g, texture(page, uv - d).b);
-    float t = texture(type, vec2(uv.x, 1. - uv.y)).a;
+    vec4 n = texture(type, vec2(uv.x, 1. - uv.y)); float t = n.a;
     // It makes room for the lyrics.
     if (wordOn > .5 && t > 0.) for (int i = 0; i < 9; i++) if (textureLod(words, uv + (vec2(i % 3, i / 3) - 1.) * vec2(.008, .014), 0.).a > .5) t = 0.;
     // Lettering turns black or white, whichever can be read on what is behind it.
-    c = mix(c, vec3(dot(c, vec3(.3, .6, .1)) > .45 ? 0. : 1.), t);
+    // On busy prints that changes inside one letter, so what matters comes white on a black box: red in the lettering is the box, green the letters on it.
+    c = mix(c, vec3(n.r > .5 ? n.g : dot(c, vec3(.3, .6, .1)) > .45 ? 0. : 1.), t);
     o = vec4(c, 1);
   }`);
 
@@ -290,6 +293,7 @@ function camera(eye, roll, zoom) {
 }
 
 let blood, state, spec, fine, side2, formAt, asksAt, buffer, typeBuffer, sheetTex, sheetAt = -1, phrases = [], songClock = songTime;
+let nameOf = songName, tillChorus = Infinity;
 let now = 0, cutAt = -9, inksAt = -9, dropAt = -9, tier = 0, inks = INKS[0][0], boxes = [], letterAt = -1;
 let burst = 0, blast = 0, blastAt = -9, turnTo = 0, splitTill = -9, kickAt = -9, seed = 0, hushed = 0, cam, eye, yaw = 0.5, high = 0.4, dist = 4, roll = 0, variant = 1, beats = 0;
 // The body on show, how much of each there is, and when it last changed.
@@ -490,20 +494,41 @@ const glitch = (slot, mode, long, seed = 0) => { glitches[slot] = { mode, till: 
 function lettering(s) {
   const u = H / 720, line = (x, y, w, h) => g.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
   g.clearRect(0, 0, W, H);
-  // Where everything else has to go away, so do the small numbers.
-  if (['wait', 'look', 'alone', 'fooled'].includes(stage.name)) return;
-  g.fillStyle = '#000';
-  g.font = `600 ${Math.round(11 * u)}px ui-monospace, Consolas, monospace`;
+  // Where everything else has to go away, so do the small numbers. Only the count stays on while a chorus is held back.
+  if (['look', 'alone', 'fooled'].includes(stage.name)) return;
+  const t = songClock(), name = t === null ? '' : called(nameOf()), face = '"Yu Gothic UI", "Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP", sans-serif', down = name ? 62 : 0;
   g.textBaseline = 'top';
+  const boxed = (text, size, y) => {
+    g.font = `900 ${Math.round(size * u)}px ${face}`;
+    const wide = Math.min(W * 0.4, g.measureText(text).width);
+    g.fillStyle = '#f00';
+    line(22 * u, y * u, wide + 12 * u, size * 1.3 * u);
+    g.fillStyle = '#ff0';
+    g.fillText(text, 28 * u, (y + size * 0.15) * u, wide);
+    g.fillStyle = '#000';
+  };
+  g.fillStyle = '#000';
+  // The chorus is coming: small from far off, big for the last seconds.
+  if (tillChorus < 20) {
+    boxed('CHORUS IN', 11, 132 + down);
+    boxed(String(Math.ceil(tillChorus)), tillChorus < 5 && !mild ? 84 : 30, 146 + down);
+  }
+  if (stage.name === 'wait') return;
+  if (name) {
+    boxed(name, 24, 16);
+    const at = where(phrases, t);
+    if (at) boxed(at, 13, 47);
+  }
+  g.font = `600 ${Math.round(11 * u)}px ui-monospace, Consolas, monospace`;
   const rows = [['NOISE', s[FULL]], ['HITS', s[BUSY]], ['TREBLE', s[BRIGHT]], ['BASS', s[BASS]], ['VOICE', s[VOICE]]];
   rows.forEach(([n, v], i) => {
-    const x = 22 * u, y = (44 + i * 15) * u;
+    const x = 22 * u, y = (44 + down + i * 15) * u;
     g.fillText(`${n.padEnd(8)}${v.toFixed(2)}`, x, y);
     line(x + 88 * u, y + 5 * u, v * 60 * u, 3 * u);
   });
   // Eight blocks: how intense Blood says it is, the last one lit filling up inside its step.
-  g.fillText(STEPS[tier].name, 22 * u, 22 * u);
-  for (let i = 0; i < 8; i++) { const h = i < tier ? 13 : i === tier ? 4 + within * 9 : 3; line((66 + i * 11) * u, (33 - h) * u, 8 * u, h * u); }
+  g.fillText(STEPS[tier].name, 22 * u, (22 + down) * u);
+  for (let i = 0; i < 8; i++) { const h = i < tier ? 13 : i === tier ? 4 + within * 9 : 3; line((66 + i * 11) * u, (33 + down - h) * u, 8 * u, h * u); }
   Object.entries(lamps).forEach(([n, at], i) => {
     const x = (22 + i * 52) * u, y = H - 34 * u;
     if (now - at < 0.18) line(x, y - 8 * u, 40 * u, 5 * u);
@@ -520,7 +545,7 @@ function lettering(s) {
   }
   // A pointer that sits at the melody's pitch.
   line(W - 34 * u, H * (0.85 - 0.7 * s[PITCH]), 34 * u, 3 * u);
-  g.fillText(`${now.toFixed(2)}s`, W - 90 * u, 22 * u);
+  if (t !== null) g.fillText(`${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`, W - 90 * u, 22 * u);
   // Sixteen marks, one filled per beat: a full row means a big cut.
   if (s[BPM]) for (let i = 0; i < 16; i++) { const x = W - (16 - i) * 11 * u - 22 * u; if (i < beats % 16 || (beats && beats % 16 === 0)) line(x, 42 * u, 7 * u, 12 * u); else line(x, 52 * u, 7 * u, 2 * u); }
 }
@@ -555,7 +580,7 @@ let stepped = false;
 export const takeOver = on => { stepped = on; };
 export const clock = () => now;
 /** For check.js: shows these phrases by this clock. */
-export const singAlong = (p, at) => { phrases = p; songClock = at ?? songTime; };
+export const singAlong = (p, at, name) => { phrases = p; songClock = at ?? songTime; nameOf = name ? () => name : songName; };
 /** Listens to `ear` and draws the next frame, `dt` seconds on. */
 export function step(dt, ear) {
   const still = calm.checked;
@@ -660,6 +685,7 @@ export function step(dt, ear) {
   if (own) band.windup = ahead(own);
   // What the watcher is made to feel now. Winding the song back or on starts over.
   const t = songClock(), first = opened && !!said.chorus && now - chorusAt > 6, chorus = t === null || said?.chorus || now - chorusAt < 6 ? undefined : phrases.find(q => q.at > t && q.chorus && !q.nth);
+  tillChorus = chorus ? chorus.at - t : Infinity;
   if (t !== null && songAt !== null && Math.abs(t - songAt) > 1) { Object.assign(stage, { name: 'breathe', at: now }); peeked = false; }
   songAt = t;
   if (changed && tier > came) roseAt = now;
@@ -907,7 +933,7 @@ export function step(dt, ear) {
   bind(1, typeTex, show, 'type');
   bind(2, wordTex, show, 'words');
   gl.uniform1f(show.u('wordOn'), word.on ? 1 : 0);
-  if (now - letterAt > 0.07 || letterAt < 0) { letterAt = now; lettering(s); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, type); }
+  if (now - letterAt > 0.07 || letterAt < 0) { letterAt = now; lettering(s); gl.activeTexture(gl.TEXTURE1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, type); }
   gl.uniform1f(show.u('split'), !still && now < splitTill ? 0.012 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   drawing = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);

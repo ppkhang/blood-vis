@@ -431,6 +431,10 @@ export async function lyrics() {
   // Once one site has lyrics, one that keeps failing is not asked again and one that hangs is cut off. With nothing found, the failing one gets all its tries.
   const sites = async (has, counts) => { let tries = 0; const t = performance.now(), { all, down } = await askAll([async () => has ? [{ id: 1 }] : [], async () => { tries++; throw new Error('503'); }, (q, late) => has && !counts ? new Promise((_, no) => late.addEventListener('abort', () => no(late.reason))) : []], ['a'], { pause: 1, grace: 30, rest: [200, 1], ...(counts && { counts }) }); return [all[0].length, down, tries, performance.now() - t < 150].join(); };
   // Another song by the same artist is no answer.
+  const parted = [[5, 0, 1], [9, 0, 1], [20, 1, 9], [24, 1, 9], [40, 0, 4], [60, 1, 9]].map(([at, chorus, seed]) => ({ at, out: at + 3, nth: 0, chorus: !!chorus, part: { seed } }));
+  const { called, where } = await import('./lines.js');
+  tests.where = [1, 6, 15, 21, 25, 41, 50, 61, 70].map(t => where(parted, t)).join() === 'INTRO,PART 1,BREAK,CHORUS 1,CHORUS 1,PART 2,BREAK,CHORUS 2,OUTRO' && where([], 3) === '';
+  tests.called = called('【MV】SOME SONG _ Singer - Singer.mp3') === 'SOME SONG' && called('青い時計.mp3') === '青い時計' && called('') === '';
   tests.sameSong = ['Tokyo Night', 'TOKYO NIGHT', 'Summer Song', 'Some One', 'Tokyo', ''].map(s => +sameSong(s, ['Tokyo Night Some One', 'Tokyo Night', 'Some One'])).join('') === '110000';
   tests.oneIsEnough = await sites(true) === '1,2,1,true' && await sites(false) === '0,1,3,false' && await sites(true, s => s.timed) === '1,1,3,false';
   // The key word of a line: the held one first, else the one that says most, never one that flashes by. It fills the page, all of the phrase stays on it, and its pieces add up to the whole.

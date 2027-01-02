@@ -210,6 +210,8 @@ let ready;
 let worker, onPlan, say = () => {}, shown = [], latest = [];
 /** Where the song is right now, in seconds, or null when that is not known. */
 export const songTime = () => song ? $('audio').currentTime : tube ? tube.clock() : null;
+/** What the file or video that plays is called. */
+export const songName = () => song?.name ?? tube?.name ?? '';
 /** Turns lyrics on or off. `take` gets the words to show, `tell` gets news about it. */
 export function lyrics(on, take, tell) {
   onPlan = on ? take : null;

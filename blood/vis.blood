@@ -15,7 +15,7 @@ pub const HELD: u64 = 6
 const FAST: u64 = 7
 const LOW: u64 = 8
 const HIGH: u64 = 9
-/// How intense the music is right now, 0 to 1, and the same as five steps, 0 still to 4 all-out. bench.md has real songs.
+/// How intense the music is right now, 0 to 1, and the same as five steps, 0 still to 4 all-out. docs/measurements/songs.md has real songs.
 pub const POWER: u64 = 43
 pub const TIER: u64 = 13
 /// The usual loudest pitch, to undo a low volume knob. 0 until music has been heard.
@@ -272,7 +272,7 @@ fn weigh(mut s: [f32], spec: [u8], dt: f32) -> bool {
     real
 }
 
-/// Follows the drum pattern for scene changes, after the drums of S6_pO9xj4iM (bench.md): the kick leaves and the rest plays on,
+/// Follows the drum pattern for scene changes, after the drums of S6_pO9xj4iM (docs/measurements/picture.md): the kick leaves and the rest plays on,
 /// it comes back, it doubles up, or a fill runs into it. `kick` is a real kick landing on this frame.
 fn scene(mut s: [f32], kick: bool, dt: f32) {
     s[SCENE] = 0.0f32

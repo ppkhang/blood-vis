@@ -1,7 +1,7 @@
 // Where the sound comes from. Everything ends up in one analyser that form.js reads.
-import { tags, keep, swap } from './lines.js';
+import { tags, keep, swap } from './lyrics/lines.js';
 import { driveOf } from './mild.js';
-import { lookUp } from './look.js';
+import { lookUp } from './lyrics/look.js';
 import { takeApart } from './parts.js';
 import { videoIn, search, player } from './tube.js';
 const $ = id => document.getElementById(id);
@@ -222,7 +222,7 @@ export function lyrics(on, take, tell) {
 }
 function ear() {
   if (worker) return;
-  const made = worker = new Worker(new URL('./listen.js', import.meta.url), { type: 'module' });
+  const made = worker = new Worker(new URL('./lyrics/listen.js', import.meta.url), { type: 'module' });
   made.onmessage = ({ data }) => {
     if (made !== worker || !(song || tube)) return;
     if (data.done || data.error) ready?.();

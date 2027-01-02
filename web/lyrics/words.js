@@ -1,6 +1,6 @@
 // Lyrics as type. The song was read ahead, so every character is there in its place the moment it is sung, a short English word or a しょ all at once, stays while the
 // phrase is sung, and is cut off when it is over. Drums only nudge it: it has to be readable.
-import { WIDE, STEP, LOWS } from './parts.js';
+import { WIDE, STEP, LOWS } from '../parts.js';
 const SURE = 0.6, LOOSE = 0.25, CELL = 192, MOST = 30, FONT = `900 ${CELL * 0.92}px "Yu Gothic UI", "Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP", sans-serif`;
 // Some parts of a song are set in a thin face with feet instead. shortcut: Windows has no Japanese one unless the language is installed, and SimSun draws a few kanji the Chinese way. Ship a font if that shows.
 const SERIF = `600 ${CELL * 0.92}px "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", SimSun, serif`;

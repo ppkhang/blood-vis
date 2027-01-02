@@ -1,6 +1,6 @@
 // What the page does to whoever is watching. The song only says when. One act at a time, and in between nothing lies on the picture,
 // or none of them would count. Nothing here is taken in turn or by chance: if the moment for an act never comes, it never shows.
-import { WIDE, STEP } from './parts.js';
+import { WIDE, STEP } from '../parts.js';
 
 /** In seconds: how long each act lasts at least and at most, and how long until it may come again.
  *  breathe  just look                                    wait     the page closes: you want it back        give     all of it at once: there it is

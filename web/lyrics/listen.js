@@ -1,12 +1,12 @@
 // The lyrics ear, in its own thread: reads a whole song file ahead of the music with ReazonSpeech k2-v2, looks the lyrics up
 // on lrclib.net, and sends back which word to show when, better and better as it gets further.
-import * as ort from './models/lib/ort.webgpu.bundle.min.mjs';
+import * as ort from '../models/lib/ort.webgpu.bundle.min.mjs';
 import { align, written, slide, sharpen, again, led, agreed, retrace, doubt, letGo, plan } from './lines.js';
 
 const RATE = 16000, WINDOW = 8, EDGE = 0.5, STEP = WINDOW - 2 * EDGE, PAD = 0.5, MATCH = 0.3;
 // Of a song that is easy to hear nearly every line gets placed (97% in the one tried), of a hard one about half (45 to 67% in three).
 const EASY = 0.8;
-ort.env.wasm.wasmPaths = { wasm: new URL('./models/lib/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href };
+ort.env.wasm.wasmPaths = { wasm: new URL('../models/lib/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href };
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, Math.max(1, navigator.hardwareConcurrency >> 1)) : 1;
 ort.env.logLevel = 'error';
 
@@ -41,8 +41,8 @@ function features(x) {
 
 let enc, dec, join, chars, number;
 async function load() {
-  const get = n => ort.InferenceSession.create(new URL(`./models/reazon/${n}-epoch-99-avg-1.int8.onnx`, import.meta.url).href, { executionProviders: ['wasm'] });
-  const list = await fetch(new URL('./models/reazon/tokens.txt', import.meta.url));
+  const get = n => ort.InferenceSession.create(new URL(`../models/reazon/${n}-epoch-99-avg-1.int8.onnx`, import.meta.url).href, { executionProviders: ['wasm'] });
+  const list = await fetch(new URL('../models/reazon/tokens.txt', import.meta.url));
   if (!list.ok) throw new Error('The speech model is not in web/models/reazon');
   chars = [];
   for (const l of (await list.text()).split('\n')) { const i = l.lastIndexOf('\t'); if (i > 0) chars[+l.slice(i + 1)] = l.slice(0, i); }

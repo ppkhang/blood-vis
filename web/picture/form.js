@@ -1,7 +1,7 @@
 // The song picks the form (Blood), the beat cuts between layouts (here).
-import { analyser, lyrics, songTime, mild, drive, parts } from './sound.js';
-import { put, ahead, CRASH, BASSED, DEEP, LOWS, STRUCK, STAYS, TENS, SLOTS } from './parts.js';
-import * as words from './words.js';
+import { analyser, lyrics, songTime, mild, drive, parts } from '../sound.js';
+import { put, ahead, CRASH, BASSED, DEEP, LOWS, STRUCK, STAYS, TENS, SLOTS } from '../parts.js';
+import * as words from '../lyrics/words.js';
 import { newBand, listen } from './band.js';
 import { newStage, choose, returns } from './acts.js';
 import { newMemory, remember, recall } from './memory.js';

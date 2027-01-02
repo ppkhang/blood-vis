@@ -86,7 +86,7 @@ export async function forms() {
 export async function film(names, each = 14, from = 4, sung = []) {
   // 'dense': the squashed rock mix.
   // No names: the song with a build-up and a drop.
-  const { step, takeOver, singAlong } = await import('./form.js'), canvas = document.getElementById('c'), song = names === 'chorus' ? await chorusSong(7) : names === 'groove' ? (await grooveSong()).song : names === 'force' ? await forceSong() : names === 'dense' ? (await denseSong(1, each)).song : names === 'sung' ? (await sungSong()).song : names ? await tracks(names, each) : await demoSong();
+  const { step, takeOver, singAlong } = await import('./picture/form.js'), canvas = document.getElementById('c'), song = names === 'chorus' ? await chorusSong(7) : names === 'groove' ? (await grooveSong()).song : names === 'force' ? await forceSong() : names === 'dense' ? (await denseSong(1, each)).song : names === 'sung' ? (await sungSong()).song : names ? await tracks(names, each) : await demoSong();
   const off = new OfflineAudioContext(song.numberOfChannels, song.length, 44100), src = off.createBufferSource(), an = newAnalyser(off), dt = 1 / 60;
   const sheet = document.createElement('canvas'), g = sheet.getContext('2d'), end = song.duration - 0.1, gl = canvas.getContext('webgl2'), ms = [], seen = [], change = [], turns = [], fills = [], edge = new Float32Array(576).fill(-1), way = new Int8Array(576), small = new OffscreenCanvas(32, 18).getContext('2d', { willReadFrequently: true }), half = new OffscreenCanvas(256, 144).getContext('2d'), forms = [];
   // Averaged down in two steps, or fine lines count as change.
@@ -265,7 +265,7 @@ export async function dense(volumes = [1, 0.25, 0.05]) {
 
 /** Which words may be shown, what the song may be called, and whether lyrics land where they were heard. The lines are made up. */
 export async function lyrics() {
-  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, swap, sharpen, again: like, led, agreed, retrace, doubt, letGo, plan, keyWord } = await import('./lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
+  const { wordsIn, repeatIn, short, show, data, reset, sounds, pieces } = await import('./lyrics/words.js'), { titles, tags, patient, sameSong, askAll, linesOf, align, slide, keep, swap, sharpen, again: like, led, agreed, retrace, doubt, letGo, plan, keyWord } = await import('./lyrics/lines.js'), { videoIn } = await import('./tube.js'), as = (t, sure = 0.9, at = 1, gap = 0.2) => [...t].map((c, i) => [c, at + i * gap, sure]);
   const found = (heard, from = 0, to = 9) => wordsIn(heard, from, to).map(w => w.word).join(' ');
   const tests = { whole: found(as('少女が笑う')).startsWith('少女'), unsure: found(as('少女', 0.3)) === '', small: found(as('ずっと')) === '', single: found(as('陸')) === '', cutAtEnd: found(as('少女'), 0, 1.3) === '', cutAtStart: found(as('少女'), 0.9) === '', empty: found([]) === '' };
   const again = t => repeatIn(as(t, 0.5))?.word;
@@ -454,7 +454,7 @@ export async function lyrics() {
   const fronts = () => { const c = []; for (let i = 0; i < data.length; i += 8) if (data[i + 6] === 1 && data[i + 2] > 0.004 && data[i + 3] > 0.01) c.push([...data.slice(i, i + 4)]); return c; }, near = (a, b) => Math.abs(a[0] - b[0]) < (a[2] + b[2]) * 0.38 && Math.abs(a[1] - b[1]) < (a[3] + b[3]) * 0.38;
   const walk = (list, aspect, power, split = null) => { let hits = 0, good = true; reset(); for (let t = 0.9; t < list.at(-1).out + 1; t += 1 / 30) { show(list, t, 1 / 30, { power, split }, aspect, true); const c = fronts(), now = list.findLast(p => p.at <= t && t < p.out - 0.17); hits = c.some((q, i) => c.some((v, k) => k > i && near(q, v))) ? hits + 1 : 0; good &&= hits < 4 && c.every(q => Math.abs(q[0]) + q[2] / 2 < aspect / 2 + 0.005 && Math.abs(q[1]) + q[3] / 2 < 0.505) && (!now || c.length >= now.times.filter(x => x <= t).length); } return good; };
   // A song that was taken apart: the voice is at `voice(p)` while a phrase is sung, and somebody drums twice a second where `drums(p)` says so.
-  const { WIDE, LOWS } = await import('./parts.js'), { lonely } = await import('./words.js'), KICK = 0, VOICE = 25;
+  const { WIDE, LOWS } = await import('./parts.js'), { lonely } = await import('./lyrics/words.js'), KICK = 0, VOICE = 25;
   const halves = (list, voice, drums) => { const wide = WIDE.length, slot = s => WIDE.findIndex(w => w[0] === s), heard = new Float32Array(Math.ceil(list.at(-1).out * 60 + 60) * wide); for (const p of list) for (let i = Math.ceil(p.at * 60); i < p.out * 60; i++) { heard[i * wide + slot(VOICE)] = voice(p); heard[i * wide + slot(LOWS)] = 0.9; heard[i * wide + slot(KICK)] = +(drums(p) && i % 30 < 1 || drums(p) && i === Math.ceil(p.at * 60)); } return { heard }; };
   tests.lineFits = [1.78, 1, 0.56].every(a => [0.2, 0.9].every(v => [0.5, 1.2].every(step => walk(song(24, step), a, v)))) && [1.78, 1, 0.56].every(a => { const list = song(24, 1.2); return walk(list, a, 0.5, halves(list, p => p.line % 12 < 6 ? 0.5 : 0.8, p => p.line % 12 > 5)); });
   // All of a line is up at its end and none of it has moved.
@@ -647,7 +647,7 @@ export async function scenes(song) {
 
 /** Plays the band a drum loop without any sound: does it learn the pattern, and who leads? */
 export async function band() {
-  const { newBand, listen } = await import('./band.js'), b = newBand(), dt = 1 / 60, beat = 60 / 160, kicks = [0, 3, 7, 10], snares = [4, 12], leads = [];
+  const { newBand, listen } = await import('./picture/band.js'), b = newBand(), dt = 1 / 60, beat = 60 / 160, kicks = [0, 3, 7, 10], snares = [4, 12], leads = [];
   let early = 0, count = 0, wrong = 0, last = -1;
   for (let i = 0; i * dt < 27; i++) {
     const t = i * dt, at = t / beat * 4, step = Math.floor(at), on = step !== last, bar = step / 16, gone = t > 12;
@@ -663,7 +663,7 @@ export async function band() {
 
 /** What the page does to the watcher, told as plain facts without any sound. All should be true. */
 export async function acts() {
-  const { newStage, choose, returns } = await import('./acts.js'), { WIDE } = await import('./parts.js'), dt = 1 / 60;
+  const { newStage, choose, returns } = await import('./picture/acts.js'), { WIDE } = await import('./parts.js'), dt = 1 / 60;
   // A split song with kicks at these seconds, heard at 5 s.
   const comes = (...kicks) => { const heard = new Float32Array(WIDE.length * 900); for (const k of kicks) heard[Math.round(k * 60) * WIDE.length] = 1; return returns({ heard, last: 300 }); };
   // `facts` gives what differs from a quiet moment of a loud song at second `t`.
@@ -682,7 +682,7 @@ export async function acts() {
 
 /** Does the form take a new sound within one burst, and nearly rest until the next? */
 export async function bursts() {
-  const { settle } = await import('./form.js'), run = (v, to, moves, frames) => { for (let i = 0; i < frames; i++) v = settle(v, [to], moves, 1 / 60); return v[0]; };
+  const { settle } = await import('./picture/form.js'), run = (v, to, moves, frames) => { for (let i = 0; i < frames; i++) v = settle(v, [to], moves, 1 / 60); return v[0]; };
   return { arrives: run([0], 1, true, 4) > 0.9, rests: run([1], 0, false, 12) > 0.8 };
 }
 
@@ -761,7 +761,7 @@ export async function repeats(kind = 'dense', wasm = 'vis.wasm') {
 
 /** Verse and chorus three times over on the real page: which scenes each chorus gets, and how much alike they are. */
 export async function choruses(sing = 6.4, shout = 12.8) {
-  const { step, takeOver, clock } = await import('./form.js'), form = await import('./form.js'), rate = 44100, n = x => Math.round(x * rate);
+  const { step, takeOver, clock } = await import('./picture/form.js'), form = await import('./picture/form.js'), rate = 44100, n = x => Math.round(x * rate);
   const bright = async song => { const o = new OfflineAudioContext(1, song.length, rate), a = new AudioBufferSourceNode(o, { buffer: song }), f = new BiquadFilterNode(o, { type: 'highshelf', frequency: 2500, gain: 14 }); a.connect(f).connect(o.destination); a.start(); return o.startRendering(); };
   const verse = (await sungSong()).song.getChannelData(0), chorus = (await bright((await denseSong(1, 18)).song)).getChannelData(0), round = sing + shout, song = new AudioBuffer({ length: n(round * 3), sampleRate: rate }), to = song.getChannelData(0);
   for (let r = 0; r < 3; r++) { to.set(verse.subarray(n(2), n(2 + sing)), n(r * round)); to.set(chorus.subarray(n(4), n(4 + shout)), n(r * round + sing)); }

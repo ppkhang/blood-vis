@@ -393,7 +393,7 @@ function grouped(phrases, lone) {
   for (const g of out) {
     const { parts } = g;
     // Every word that is counted up has its own direction, and another one the next time it is counted.
-    if (g.list && g.list !== before) { const w = parts[0].text; if (!words.includes(w)) words.push(w); seen[w] = (seen[w] ?? -1) + 1; g.list.way = (words.indexOf(w) + seen[w]) % 3; }
+    if (g.list && g.list !== before) { const w = parts[0].text; if (!words.includes(w)) words.push(w); seen[w] = (seen[w] ?? -1) + 1; g.list.way = [0, 3, 1, 2][(words.indexOf(w) + seen[w]) % 4]; }
     before = g.list ?? before;
     joined(g);
     // The same line right after itself is an echo, and does not get the page again.
@@ -451,8 +451,12 @@ const WAYS = {
       return rows.flatMap((r, n) => r.map((_, i) => ({ u, x: -wide(r) / 2 + (i ? wide(r.slice(0, i)) + 0.6 * u : 0), y: -0.36 - n * u * 1.15 })));
     }
   },
-  // The same step for each time it is said: from the left, from the right, or down the page.
-  count({ long, aspect, cap, way }) {
+  // The same step for each time it is said: from the left, from the right, down the page, or each in a column of its own, read from the right.
+  count({ long, deep, aspect, cap, way, can }) {
+    if (way === 3 && can && aspect > 1) {
+      const n = deep.length, u = Math.min(cap, 0.13, 0.88 / Math.max(...deep), 0.92 * aspect / (n * 1.35)), step = Math.min(u * 1.8, n > 1 ? (0.92 * aspect - u) / (n - 1) : 0);
+      return deep.map((_, k) => ({ u, tall: true, x: 0.46 * aspect - u / 2 - k * step, y: 0.44 }));
+    }
     const n = long.length, l = long[0], W = 0.92 * aspect, u = Math.min(cap, W / (n * (l + 0.35)), way === 2 || aspect < 1 ? 0.9 / n / 1.1 : 1), step = n > 1 ? (W - l * u) / (n - 1) : 0;
     return long.map((_, k) => ({ u, x: (way === 1 ? W / 2 - l * u : -W / 2) + k * Math.min(step, aspect > 1 && way < 2 ? l * u * 1.6 : step) * (way === 1 ? -1 : 1), y: way === 2 || aspect < 1 ? 0.45 - u / 2 - k * (0.9 - u) / Math.max(1, n - 1) : 0.3 }));
   },

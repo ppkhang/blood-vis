@@ -478,6 +478,9 @@ export async function lyrics() {
   // A word said again and again adds up in even steps, and the last one gets the page.
   const counted = song(5, 0.8, ['つきよ']).map((p, i) => ({ ...p, at: 1 + i, times: [0, 0.1, 0.2].map(k => 1 + i + k), out: 1.97 + i, line: i })), added = still(counted, 4.7, 0.9).c, last = still(counted, 5.4, 0.9).c, steps = [0, 3, 6].map(i => added[i + 3][0] - added[i][0]);
   tests.countsUp = added.length === 12 && steps.every(s => Math.abs(s - steps[0]) < 0.02 && Math.abs(s) > 0.1) && last.length === 3 && last[0][3] > added[0][3] * 2;
+  // The next word that is counted stands in columns, the first one at the right.
+  const again2 = [...counted, ...counted.map((p, i) => ({ ...p, text: 'あさひ', at: 12 + i, times: p.times.map(v => v + 11), out: p.out + 11, line: 9 + i }))], deep = still(again2, 15.7, 0.9).c;
+  tests.countsDown = deep.length === 12 && deep.every((q, i) => i % 3 ? Math.abs(q[0] - deep[i - 1][0]) < 0.01 && q[1] < deep[i - 1][1] : !i || q[0] < deep[i - 1][0] - 0.1);
   // A chorus opens with a word as big as the page, and no other word gets that big shortly before it.
   const into = song(18, 0.9, ['ねこの こえが きこえる', 'あおぞらを ゆく', 'とおい まちの あかり']).map(p => ({ ...p, key: [...p.text].map(() => true) })), biggest = t => { reset(); show(into, t, 1 / 30, { power: 0.9 }, 1.78, true); return Math.max(...fronts().map(q => q[3])); }, entry = into.find(p => p.chorus);
   tests.opensBig = biggest(entry.at + 0.7) > 0.3 && into.filter(p => p.at < entry.at && p.at > entry.at - 8).every(p => biggest(p.at + 0.7) < biggest(entry.at + 0.7) * 0.8);
